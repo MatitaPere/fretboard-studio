@@ -119,7 +119,7 @@ body.studying #paper{min-height:145px}
 #scoreBeat{font-variant-numeric:tabular-nums;font-size:14px;color:#ffd593}
 @media(max-height:650px){body.studying #scroll{display:none}body.studying #studyNeck{display:none}body.studying #editor .editstrip:last-child{display:none}}
 @media(max-width:800px){body.studying #editor .editstrip:last-child{max-height:85px;overflow:auto}#editor .editstrip{gap:4px}#editor .editstrip button{padding-inline:7px}}
-dialog.shelf{width:min(800px,96vw);max-height:86dvh}
+dialog.studyDetail>strong{display:block;color:#fdd28b;margin-top:15px}dialog.studyDetail .studyDesc{margin:4px 0 10px}dialog.studyDetail small{display:block}dialog.studyDetail button.primary{margin-top:12px}dialog.shelf{width:min(800px,96vw);max-height:86dvh}
 .shelves{gap:8px}.shelves input{margin:0;flex:1;min-width:150px}
 .shelf h3{font: bold 20px Georgia;color:#ffbd64;margin:23px 0 8px}
 .studyLine{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid #594d40;padding:12px 0}
@@ -2119,12 +2119,124 @@ function lessonCatalog(){
  'Organize oito semicolcheias em grupos de três, três e duas.',
  'A cada dois tempos, abra a 1ª, a 4ª e a 7ª semicolcheias. Abafe as demais. Mantenha o pé em semínimas.',
  'Cante os acentos sem tocar e depois mantenha o padrão por oito compassos.')
+ const together=(pairs,d=4)=>({notes:pairs.map(([j,f])=>[j-1,f]),d})
+ const baseFor=(text,style='pop')=>({band:{text,style,show:false,repeat:true},bandOpen:true})
+ const majorC={root:'C',shape:'Maior',range:1}
+ const alternate={picking:'down',firstPicks:true,countBars:1}
+ const reading=(j,f,values)=>values.map(v=>v<0?rest(-v):note(j,f,v))
+ add(0,'Leitura','Um pulso, duas subdivisões',60,open,
+ reading(2,0,[4,4,4,4,2,2,2,2,2,2,2,2,4,2,2,4,2,2,8,-4,4]),
+ 'Leia semínimas e colcheias mantendo o pé em quatro tempos.',
+ 'Use a 2ª corda solta. Bata o pé nos números e diga “e” entre eles. No último compasso, sustente por dois tempos, corte no terceiro e volte no quarto.',
+ 'Faça a leitura só com palmas. Depois reproduza os quatro compassos sem olhar a TAB.')
+ add(0,'Leitura','Mi, Fá e Sol na primeira corda',58,{...majorC,range:1},
+ [0,1,3,1,3,1,0,0,1,0,1,3].map(f=>note(1,f,4)).concat(note(1,1,8),note(1,0,8)),
+ 'Associe a altura escrita às três primeiras notas da corda aguda.',
+ 'Toque Mi solto, Fá com o indicador e Sol com o anular. Antes de cada compasso, cante a primeira nota. No último, conte dois tempos por nota.',
+ 'Cubra a TAB e leia do terceiro compasso ao fim sem procurar as casas.')
+ add(0,'Técnica','Palhetada entre cordas vizinhas',56,{...open,...alternate},
+ [[4,3],[3,2],[2,1],[3,4]].flatMap(([a,b])=>[a,a,b,b,a,b,a,b].map(j=>note(j,0))),
+ 'Mude de corda sem interromper a alternância da palheta.',
+ 'Toque para baixo na primeira colcheia e para cima na segunda. Em cada compasso, passe de dois ataques por corda para um. Deixe a ponta da palheta perto das cordas.',
+ 'Repita o último compasso quatro vezes sem esbarrar na 2ª corda.')
+ const amOpen=[[5,0],[4,2],[3,2],[2,1],[1,0]],cOpen=[[5,3],[4,2],[3,0],[2,1],[1,0]]
+ add(0,'Harmonia','Troca de Am para C',60,majorC,
+ [amOpen,cOpen,amOpen,cOpen].flatMap((a,i)=>i<2?[together(a,8),rest(8)]:[together(a,4),together(a,4),together(a,8)]),
+ 'Troque de acorde usando dois dedos como pivôs.',
+ 'Mantenha o indicador na 2ª corda e o médio na 4ª. Mova só o anular entre a casa 2 da 3ª corda e a casa 3 da 5ª. Comece cada ataque na 5ª corda.',
+ 'Nos dois últimos compassos toque nos tempos 1, 2 e 3. Deixe o último ataque soar até a troca.')
+ add(0,'Arpejos','Dedilhado em Am e C',62,majorC,
+ [amOpen,cOpen,amOpen,cOpen].flatMap(a=>line([0,2,3,4,3,2,1,2].map(i=>a[i]))),
+ 'Separe o movimento do polegar dos outros três dedos.',
+ 'Use o polegar na 5ª e na 4ª cordas, indicador na 3ª, médio na 2ª e anular na 1ª. Deixe o acorde montado enquanto toca as oito colcheias.',
+ 'Cante apenas o baixo de cada compasso e mantenha o dedilhado regular nas trocas.')
+ add(0,'Improvisação','Pergunta e resposta com três notas',66,{...am,...baseFor('Am7 | % | % | %')},
+ [note(4,7,4),note(3,5),note(3,7),note(3,5,4),rest(4),rest(16),note(3,7,4),note(3,5),note(4,7),note(4,7,4),rest(4),rest(16)],
+ 'Crie respostas curtas com Lá, Dó e Ré.',
+ 'Ouça os compassos 1 e 3 na pauta. Responda nos compassos vazios com as mesmas três notas. Depois toque a base de Am7 e faça os dois papéis.',
+ 'Termine a primeira resposta em Dó e a segunda em Lá. Deixe espaço antes da próxima pergunta.')
+ const caged=[
+ [[5,3],[4,2],[3,0],[2,1],[1,0]],[[5,3],[4,5],[3,5],[2,5],[1,3]],
+ [[6,8],[5,7],[4,5],[3,5]],[[6,8],[5,10],[4,10],[3,9]],[[4,10],[3,12],[2,13],[1,12]]]
+ add(1,'CAGED','Dó maior nos cinco desenhos CAGED',58,{root:'C',kind:'Acorde',shape:'Maior',range:5},
+ caged.flatMap(a=>[...line(a),together(a,16-2*a.length)]),
+ 'Encontre a mesma tríade nas formas de C, A, G, E e D.',
+ 'Cada compasso parte de um Dó. Arpeje e depois ataque as vozes juntas. Nas formas de G e E use só as quatro cordas graves. Na forma de G, monte a pequena pestana nas cordas 4 e 3 antes de alcançar o baixo.',
+ 'Compare os compassos 2 e 3. Mantenha Sol e Dó nas casas 5 das cordas 4 e 3 e encontre o novo baixo.')
+ const cScale=[...c,[2,3],[1,0]]
+ add(1,'Escalas','Dó maior em terças',66,{...majorC,...alternate},
+ repeat(8,i=>line([cScale[i],cScale[i+2]])).flat().concat(repeat(8,i=>line([cScale[9-i],cScale[7-i]])).flat()),
+ 'Percorra a escala saltando uma nota por vez.',
+ 'Toque Dó–Mi, Ré–Fá e continue até Dó–Mi na oitava superior. Na volta comece com Mi–Dó. Cante a nota de chegada antes de tocar.',
+ 'Identifique as terças maiores a partir de Dó, Fá e Sol. Toque o restante sem consultar a TAB.')
+ const dMode=[[5,5],[5,7],[5,8],[4,5],[4,7],[4,9],[3,5],[3,7]]
+ add(1,'Modos','Ré dórico e a sexta maior',72,{root:'D',shape:'Dórica',range:2,...baseFor('Dm7 | % | % | %')},
+ [...line(dMode),...line(dMode.slice().reverse()),note(4,7,4),note(4,9,8),note(3,5,4),note(4,9,4),note(4,7,4),note(5,5,8)],
+ 'Ouça o Si natural sobre o acorde de Dm7.',
+ 'Na 4ª corda alcance a casa 9 com uma pequena mudança de posição. Sustente o Si no terceiro compasso. Depois, sobre a base, alterne Si natural e Si bemol na casa 8.',
+ 'Crie duas frases de dois compassos. A primeira repousa no Si, a segunda volta ao Ré.')
+ add(1,'Modos','Sol mixolídio sobre G7',70,{root:'G',shape:'Mixolídia',range:0,...baseFor('G7 | %')},
+ [...line([[6,3],[6,5],[5,2],[5,3],[5,5],[4,2],[4,3],[4,5]]),note(4,3,4),note(4,2),note(5,5),note(5,2,4),note(6,3,4)],
+ 'Ouça a sétima menor de Sol junto da terça maior.',
+ 'Na subida, identifique o Fá natural na 4ª corda. No segundo compasso, cante Fá e Si antes de retornar a Sol. Toque a base e mude o ritmo da descida.',
+ 'Comece uma frase pela terça e outra pela sétima. Mantenha a referência de Sol nas duas.')
+ add(1,'Arpejos','Am7 e Dm7 sem mudar de região',68,{root:'A',shape:'Menor natural',range:2,...baseFor('Am7 | Dm7 | Am7 | Dm7')},
+ [[[6,5],[6,8],[5,7],[4,5],[4,7],[4,5],[5,7],[6,8]],[[5,5],[5,8],[4,7],[3,5],[3,7],[3,5],[4,7],[5,8]]].flatMap(a=>line(a)).concat([note(4,7,4),note(3,5,4),note(2,5,4),note(2,8,4),note(2,6,4),note(3,7,4),note(3,5,4),note(4,7,4)]),
+ 'Conecte duas tétrades entre as casas 5 e 8.',
+ 'Nos dois primeiros compassos suba até a oitava e volte à terça. Nos dois seguintes, use semínimas e observe a passagem de Sol para Fá na 2ª corda.',
+ 'Sobre a base, faça a troca de acorde sustentando Lá ou Dó, notas comuns a Am7 e Dm7.')
+ add(1,'Improvisação','Blues em Lá com nota de passagem',76,{root:'A',shape:'Blues',range:2,...baseFor(bandPresets.blues[0],'shuffle')},
+ [note(5,5),note(5,6),note(5,7,4),note(4,5,4),note(4,7,4),note(3,5,4),note(4,7,4),note(5,7,4),rest(4)],
+ 'Use a quinta diminuta como passagem entre a quarta e a quinta.',
+ 'Toque Ré–Mi♭–Mi na 5ª corda. Primeiro leia as colcheias retas. Depois, ao tocar com a base de 12 compassos, atrase a segunda colcheia para encaixar no shuffle.',
+ 'Alterne dois compassos de frase e dois de silêncio. Complete a volta de 12 sem perder a entrada.')
+ add(2,'Arpejos','II–V–I com arpejos encadeados',78,{root:'C',shape:'Maior',range:0,...baseFor('Dm7 | G7 | Cmaj7 | %','swing')},
+ [...line([[5,5],[5,8],[4,7],[3,5],[3,7],[3,5],[4,7],[3,5]]),
+ ...line([[3,4],[3,7],[2,6],[2,8],[2,6],[3,7],[3,4],[4,3]]),
+ ...line([[4,2],[4,5],[3,4],[3,5],[3,4],[4,5],[4,2],[5,2]]),note(5,3,8),rest(8)],
+ 'Resolva as sétimas de Dm7 e G7 nas terças dos acordes seguintes.',
+ 'Isole as passagens Dó–Si na 3ª corda e Fá–Mi na 4ª. Toque em colcheias regulares com a pauta. Com a base, experimente a subdivisão de swing.',
+ 'Improvise outro percurso e preserve as duas resoluções por semitom nos tempos fortes.')
+ add(2,'Modos','Lídio dominante e a quarta aumentada',64,{root:'C',shape:'Lídia dominante',range:0,...baseFor('C7 | %')},
+ [...line([[5,3],[5,5],[4,2],[4,4],[4,5],[3,2],[3,3],[3,5]]),note(3,3,4),note(4,4,8),note(4,2,4)],
+ 'Sustente Fá sustenido sobre C7 e ouça a tensão de décima primeira aumentada.',
+ 'Localize Mi, Fá sustenido e Sol na 4ª corda. No segundo compasso, passe de Si bemol para Fá sustenido e resolva em Mi. Repita sobre a base de C7.',
+ 'Alterne Fá natural e Fá sustenido em duas voltas. Identifique qual deles fica a um semitom da terça.')
+ add(2,'Leitura','Sete colcheias em 2 + 2 + 3',116,{...open,meter:'7/8'},
+ [...reading(6,0,[4,4,2,2,2,2,2,4,4,2]),...reading(5,0,[2,-2,2,-2,2,2,2,4,4,6])],
+ 'Sinta três grupos desiguais dentro do compasso de 7/8.',
+ 'Cada clique vale uma colcheia. Conte “um dois, um dois, um dois três”. Marque os pulsos 1, 3 e 5 com o pé, inclusive nas pausas do terceiro compasso.',
+ 'Repita do quarto para o primeiro compasso sem acrescentar uma oitava pulsação.')
+ add(2,'Técnica','Palhetada híbrida com salto de cordas',66,{root:'C',shape:'Maior',range:1},
+ [[5,3,1,0],[5,0,1,0],[4,3,1,1],[6,3,1,3]].flatMap(([j,f,a,h])=>[note(j,f),note(2,1),note(a,h),note(2,1),note(j,f),note(a,h),together([[j,f],[a,h]],4)]),
+ 'Equilibre o baixo tocado com palheta e as cordas agudas tocadas com os dedos.',
+ 'Use palheta no baixo, médio na 2ª corda e anular na 1ª. No quarto tempo de cada compasso, ataque baixo e voz superior juntos. Mantenha o Dó da 2ª corda como referência.',
+ 'Grave uma volta e escute se os ataques simultâneos soam juntos e se a melodia se destaca sem esforço.')
+ const melodyChords=[
+ [[5,3],[4,2],[3,0],[2,0],[1,0]],
+ [[5,0],[4,2],[3,0],[2,1],[1,0]],
+ [[4,0],[3,2],[2,1],[1,1]],
+ [[6,3],[4,3],[3,0],[2,0],[1,3]]]
+ add(2,'Chord melody','Melodia sobre Cmaj7, Am7, Dm7 e G7',56,majorC,
+ melodyChords.flatMap((voicing,i)=>[together(voicing,8),note(1,[3,1,3,1][i],4),note(1,[1,0,1,0][i],4)]),
+ 'Projete a voz superior e controle a duração das vozes internas.',
+ 'Primeiro toque só a 1ª corda. Em cada compasso sustente a primeira nota por dois tempos e as outras por um tempo cada. Depois acrescente o acorde no primeiro ataque. Em G7, pule a 5ª corda.',
+ 'Cante a voz aguda durante os quatro compassos. O último Mi antecipa o retorno a Cmaj7.')
+ add(2,'Chord melody','Baixo descendente e soprano ascendente',52,majorC,
+ [[[5,3],[3,0],[1,0]],[[5,2],[3,0],[1,1]],[[5,0],[3,0],[1,3]],[[6,3],[3,0],[1,5]]].flatMap(a=>[together(a,8),note(...a[0],4),note(...a[2],4)]),
+ 'Conduza as vozes externas em sentidos opostos sobre um Sol fixo.',
+ 'Na primeira metade de cada compasso ataque as três cordas juntas. Na segunda, isole baixo e soprano. A linha grave desce Dó–Si–Lá–Sol e a aguda sobe Mi–Fá–Sol–Lá.',
+ 'Repita com o baixo em primeiro plano e depois destaque o soprano. Preserve o Sol da 3ª corda nos quatro ataques.')
+ // Preserve model IDs while ordering the library by teaching sequence.
+ const order=[1,2,16,17,18,3,19,20,4,5,21,6,7,8,10,9,22,23,24,25,26,27,15,30,31,11,12,28,14,29,13,32,33]
+ lessons.sort((a,b)=>order.indexOf(a.modelId)-order.indexOf(b.modelId))
+ lessons.forEach((x,i)=>{x.lessonNumber=i+1})
  for(const x of lessons){
    if(x.kind==='Livre')for(const e of x.score)for(const [j,f] of e.notes)x.marks[j+'-'+f]={color:0}
   }
  return lessons
 }
-let shelf='Estudos',difficulty='Todos',subject='Todos',query=''
+let withBand=false,shelf='Estudos',difficulty='Todos',subject='Todos',query=''
 function shelfText(parent,tag,t,cls=''){
  const el=document.createElement(tag);el.textContent=t;el.className=cls;parent.append(el);return el
 }
@@ -2136,8 +2248,11 @@ function openStudy(x){
 }
 function studyInfo(x){
  box(x.title)
- shelfText(modal,'small',levels[x.level]+' · '+x.topic+' · '+x.bpm+' BPM')
- shelfText(modal,'p',x.notes,'studyDesc')
+ modal.className='studyDetail';shelfText(modal,'small',levels[x.level]+' · '+x.topic+' · '+x.bpm+' BPM')
+ for(const [label,value] of [['Objetivo',x.goal],['Como tocar',x.tip],['Meta',x.check]]){
+  shelfText(modal,'strong',label);shelfText(modal,'p',value,'studyDesc')
+ }
+ if(x.band)shelfText(modal,'small','Base incluída · '+x.band.text)
  action('Abrir cópia',()=>openStudy(x))
  modal.append(btn('Voltar à biblioteca',()=>library()))
 }
@@ -2165,6 +2280,9 @@ function library(person=''){
   select.value=value;select.onchange=()=>{set(select.value);refresh()};filters.append(select)
  }
  if(shelf==='Estudos'){
+  const backingFilter=btn('Com base',()=>{withBand=!withBand;backingFilter.classList.toggle('on',withBand);backingFilter.setAttribute('aria-pressed',String(withBand));refresh()},withBand)
+  backingFilter.setAttribute('aria-pressed',String(withBand))
+  filters.append(backingFilter)
   filterMenu(levels,difficulty,v=>difficulty=v,'Todos os níveis')
   filterMenu([...new Set(models.map(x=>x.topic))],subject,v=>subject=v,'Todos os assuntos')
  }
@@ -2175,16 +2293,16 @@ function library(person=''){
   list.replaceChildren()
   const built=shelf==='Estudos'
   let found=(built?models:db).filter(x=>
-   (!built||((difficulty==='Todos'||difficulty===levels[x.level])&&(subject==='Todos'||subject===x.topic)))&&
+   (!built||((!withBand||x.band)&&(difficulty==='Todos'||difficulty===levels[x.level])&&(subject==='Todos'||subject===x.topic)))&&
    clean([x.title,x.topic,x.student,x.notes].join(' ')).includes(clean(query.trim())))
   if(!found.length)shelfText(list,'p',built?'Nenhum estudo com esses filtros.':'Nenhuma aula encontrada neste navegador.','studyDesc')
   let level=-1
   for(const x of found){
-   if(built&&level!==x.level){level=x.level;shelfText(list,'h3',levels[level])}
+   if(built&&level!==x.level){level=x.level;shelfText(list,'h3',levels[level]+' · '+found.filter(m=>m.level===level).length)}
    const row=document.createElement('div');row.className='studyLine'
    const text=document.createElement('div')
-   shelfText(text,'strong',x.title)
-   shelfText(text,'small',[built?x.topic:x.student,x.bpm+' BPM',built?x.score.reduce((a,e)=>a+e.d,0)/16+' comp.':x.date].filter(Boolean).join(' · '))
+   shelfText(text,'strong',built?String(x.lessonNumber).padStart(2,'0')+' · '+x.title:x.title)
+   shelfText(text,'small',[built?x.topic:x.student,x.bpm+' BPM',built?x.score.reduce((a,e)=>a+e.d,0)/(16*parseInt(x.meter)/+x.meter.split('/')[1])+' comp.'+(x.band?' · Com base':''):x.date].filter(Boolean).join(' · '))
    row.append(text,btn(built?'Ver estudo':'Abrir',()=>built?studyInfo(x):openStudy(x)))
    list.append(row)
   }
