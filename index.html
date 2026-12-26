@@ -86,6 +86,15 @@ body.studying .num{top:4px;font-size:17px}
 body.studying .wood,body.studying #links{top:29px}
 body.studying #links{height:calc(100% - 29px)}
 body.studying.noNeck #scroll{display:none}
+#loopPanel[hidden]{display:none}
+#editor #loopPanel{background:#29231b;border-block:1px solid #675134;gap:10px 16px;font-size:13px}
+#loopPanel label{display:flex;align-items:center;gap:6px}
+#loopPanel input{width:62px;height:32px;padding:4px 6px;font-variant-numeric:tabular-nums}
+#loopRead{color:#ffd184;font-weight:700;font-variant-numeric:tabular-nums}
+#paper .slot.inLoop:not(.running):not(.selected) rect.cursor{fill:#ed9b171a}
+body.studying #editor{overflow:auto}
+body.studying #paper{min-height:145px}
+@media(max-height:760px),(max-width:760px){body.studying #loopPanel{flex-wrap:nowrap;overflow:auto;flex-shrink:0;white-space:nowrap}}
 #scoreTempo{width:63px;height:34px;padding-inline:6px}
 #scoreBeat{font-variant-numeric:tabular-nums;font-size:14px;color:#ffd593}
 @media(max-height:650px){body.studying #scroll{display:none}body.studying #studyNeck{display:none}body.studying #editor .editstrip:last-child{display:none}}
@@ -138,6 +147,14 @@ dialog.shelf{width:min(800px,96vw);max-height:86dvh}
 <label>Count-in<select id="countBars"><option value="0">Desligado</option><option value="1" selected>1 compasso</option><option value="2">2 compassos</option></select></label>
 <button id="runScore" class="primary end" onclick="playScore()">▶ Tocar pauta</button>
 <button id="repeatScore" onclick="toggleRepeat()">↻ Loop</button>
+</div>
+<div class="row wrap editstrip" id="loopPanel" hidden>
+<label>Do compasso <input type="number" min="1" id="loopFirst"></label>
+<label>até <input aria-label="Último compasso" type="number" min="1" id="loopLast"></label>
+<button id="loopAll">Pauta inteira</button>
+<label>+ <input aria-label="Aumento de BPM por repetição" type="number" min="0" max="20" id="loopStep"> BPM por repetição</label>
+<label>Limite <input aria-label="BPM máximo" type="number" max="250" id="loopLimit"> BPM</label>
+<span id="loopRead" class="end"></span>
 </div>
 <div class="row wrap editstrip" id="techRow"><label>Palhetada<select id="picking" title="Alternar as palhetadas em cada ataque"><option value="off">Sem indicação</option><option value="first-down">1º compasso · ↓ ↑</option><option value="first-up">1º compasso · ↑ ↓</option><option value="down">Pauta inteira · ↓ ↑</option><option value="up">Pauta inteira · ↑ ↓</option></select></label><label>Articulação<select id="technique"></select></label><select id="bendSize" aria-label="Amplitude do bend" hidden><option value="1">½ tom</option><option value="2" selected>1 tom</option><option value="3">1½ tom</option><option value="4">2 tons</option></select><small id="techHelp"></small></div>
 <div id="paper"></div>
@@ -521,10 +538,91 @@ function toggleEditor(){
  clearFocus();initScore();persist()
 }
 function toggleCapture(){stopPlay();if(rec)recordTab();capturing=!capturing;initScore()}
-function toggleRepeat(){s.repeatScore=!s.repeatScore;
- if(run?.audio)run.audio.loop=s.repeatScore&&!run.lead
- if(run?.src){if(!s.repeatScore)restartScore();else run.src.loop=true}
- $('repeatScore').classList.toggle('on',s.repeatScore);persist()}
+function loopPlan(){
+ const total=Math.max(1,Math.ceil(s.score.reduce((a,e)=>a+e.d,0)/meterSize()))
+ const bound=(x,max)=>Math.min(max,Math.max(1,Math.round(+x)||1))
+ const first=bound(s.loopFirst,total),last=Math.max(first,bound(s.loopLast||total,total))
+ return {total,first,last,increment:Math.max(0,Math.min(20,Math.round(+s.loopStep)||0)),limit:Math.max(s.bpm,bound(s.loopLimit||Math.min(250,s.bpm+20),250))}
+}
+function displayLoop(){
+ const p=loopPlan()
+ $('loopPanel').hidden=!s.repeatScore
+ $('repeatScore').classList.toggle('on',!!s.repeatScore)
+ $('repeatScore').setAttribute('aria-pressed',String(!!s.repeatScore))
+ for(const id of ['loopFirst','loopLast'])$(id).max=p.total
+ $('loopFirst').value=p.first;$('loopLast').value=p.last
+ $('loopStep').value=p.increment;$('loopLimit').value=p.limit
+ $('loopLimit').min=s.bpm;$('loopLimit').disabled=!p.increment
+ $('loopRead').textContent=run?.score?$('loopRead').textContent:''
+ const bar=meterSize()
+ document.querySelectorAll('#paper [data-tick]').forEach(g=>{
+  const n=1+Math.floor(+g.getAttribute('data-tick')/bar)
+  g.classList.toggle('inLoop',!!s.repeatScore&&(p.first>1||p.last<p.total)&&n>=p.first&&n<=p.last)
+ })
+}
+function toggleRepeat(){
+ if(run?.score)stopPlay()
+ s.repeatScore=!s.repeatScore;displayLoop();persist()
+}
+for(const id of ['loopFirst','loopLast','loopStep','loopLimit','loopAll']){
+ const change=()=>{
+  if(run?.score)stopPlay()
+  const {total}=loopPlan()
+  if(id==='loopAll'){s.loopFirst=1;s.loopLast=0}
+  else{
+   const v=Math.max(+$(id).min,Math.min(+$(id).max,Math.round(+$(id).value)||0))
+   s[id]=v
+   if(id==='loopFirst'&&s.loopLast&&v>s.loopLast)s.loopLast=v
+   if(id==='loopLast'){s.loopFirst=Math.min(s.loopFirst||1,v);if(v===total)s.loopLast=0}
+  }
+  displayLoop();persist()
+ }
+ if(id==='loopAll')$(id).onclick=change
+ else $(id).onchange=change
+}
+function scoreSection(){
+ const full=s.score.concat(fillRests(s.score,s.meter)),p=loopPlan(),bar=meterSize()
+ const origin=s.repeatScore?(p.first-1)*bar:0,end=(s.repeatScore?p.last:p.total)*bar
+ let t=0
+ const events=[]
+ full.forEach((e,original)=>{
+  const d=Math.min(end,t+e.d)-Math.max(origin,t)
+  if(d>0)events.push({...e,d,original})
+  t+=e.d
+ })
+ const final=events[events.length-1]
+ if(final?.tech){
+  final.tech={...final.tech}
+  for(const j of Object.keys(final.tech))if(linkTech.includes(final.tech[j].kind))delete final.tech[j]
+ }
+ return {events,origin,...p}
+}
+// Render each pass at its own tempo, keeping pitch and attacks intact.
+function preparePasses(section,lap){
+ const {events,increment,limit}=section
+ const passes=[],buffers=[]
+ let frames=0,bpm=s.repeatScore?Math.min(limit,s.bpm+lap*increment):s.bpm
+ for(;;){
+  const {pcm,...part}=mixScore(events,bpm,s.meter,!!timer)
+  passes.push({...part,bpm,lap,from:frames})
+  buffers.push(pcm);frames+=pcm.length
+  if(!s.repeatScore||!increment||bpm>=limit||frames>=44100*90)break
+  bpm=Math.min(limit,bpm+increment);lap++
+ }
+ const pcm=buffers.length===1?buffers[0]:new Float32Array(frames)
+ if(buffers.length>1)buffers.forEach((b,i)=>pcm.set(b,passes[i].from))
+ return {...section,...passes[0],pcm,passes,totalTime:frames/44100,more:!!(s.repeatScore&&increment&&bpm<limit)}
+}
+function locatePass(r,seconds){
+ const last=r.passes[r.passes.length-1]
+ const frame=seconds*r.rate
+ let part=last,extra=0
+ if(frame<last.from)part=r.passes.find((p,i)=>frame<(r.passes[i+1]?.from??Infinity))
+ else if(s.repeatScore&&!r.more)extra=Math.max(0,Math.floor((frame-last.from+.00001)/(last.duration*r.rate)))
+ const elapsed=Math.max(0,frame-part.from-extra*part.duration*r.rate)
+ return {part,lap:part.lap+extra,t:Math.min(part.ticks-1,Math.floor((elapsed+.5)/part.step))}
+}
+
 function noteY(m,flat){
  const table=flat?[0,1,1,2,2,3,4,4,5,5,6,6]:[0,0,1,1,2,3,3,4,4,5,5,6]
  const k=table[m%12],diff=m%12-base[k]
@@ -962,6 +1060,7 @@ function playTechnique(events,i,j,start,pcm,step,rate){
 }
 
 function scoreTools(){
+ displayLoop()
  techUI()
  const n=selected<0?s.unit:s.score[selected].d
  $('lengthNote').value=[3,6,12].includes(n)?n*2/3:n
@@ -1003,7 +1102,7 @@ function showEvent(i){
   let d=target.getBoundingClientRect().left-scroll.getBoundingClientRect().left
   if(d<0||d+target.offsetWidth>scroll.clientWidth)scroll.scrollLeft+=d-scroll.clientWidth/2
  }
- followSlot(edPositions[i])
+ if(!run?.score||!layoutParts.length)followSlot(edPositions[i])
  if(run?.score&&!layoutParts.length)document.querySelectorAll('[data-event="'+i+'"]').forEach(g=>g.classList.add('running'))
 }
 function selectEvent(i,j){
@@ -1153,7 +1252,7 @@ function releaseScore(r){
  if(r.loopUrl)URL.revokeObjectURL(r.loopUrl)
  $('scoreBeat').classList.toggle('counting',false)
  if(r.src){r.src.onended=null;try{r.src.stop()}catch{}r.src.disconnect()}
- $('scoreBeat').textContent=''
+ $('scoreBeat').textContent='';$('loopRead').textContent=''
  $('needle').style.transform='rotate(-51deg)'
 }
 function scoreTime(r){
@@ -1164,6 +1263,8 @@ function scoreTime(r){
 function followAudio(r){
  if(run!==r)return
  const seconds=scoreTime(r)-r.lead
+ if(r.audio?.loop&&seconds+.001<r.previous)r.wraps=(r.wraps||0)+1
+ r.previous=seconds
  if(seconds<0){
   const b=Math.min(r.countBeats-1,Math.floor((seconds+r.lead)*r.countBeats/r.lead)),idx=b%parseInt(s.meter)
   if(r.lastCount!==b){
@@ -1175,15 +1276,19 @@ function followAudio(r){
   r.frame=requestAnimationFrame(()=>followAudio(r));return
  }
  if(r.lastCount!==undefined){delete r.lastCount;$('scoreBeat').classList.toggle('counting',false);beats()}
- const elapsed=s.repeatScore?seconds%r.duration:seconds
- const t=Math.min(r.ticks-1,Math.floor((elapsed*r.rate+.5)/r.step))
+ const {part,lap,t}=locatePass(r,seconds)
+ const absolute=t+r.origin,iteration=lap+(r.wraps||0)
+ if(iteration!==r.iteration){
+  r.iteration=iteration;r.lastTick=-1
+  if(s.repeatScore)$('loopRead').textContent='Repetição '+(iteration+1)+' · '+part.bpm+' BPM'
+ }
  if(t!==r.lastTick){
-  const i=r.index[t],beat=Math.floor(t/r.beatTicks)%parseInt(s.meter)
-  if(r.lastTick<0||r.index[r.lastTick]!==i||!t){
-   showEvent(i)
+  const i=part.index[t],beat=Math.floor(t/part.beatTicks)%parseInt(s.meter)
+  if(r.lastTick<0||part.index[r.lastTick]!==i||!t){
+   showEvent(r.events[i].original)
    $('needle').style.transform=r.events[i].notes.length?'rotate(-7deg)':'rotate(-51deg)'
   }
-  let anchor=t
+  let anchor=absolute
   while(anchor>0&&!layoutParts[anchor])anchor--
   if(layoutParts[anchor]&&(r.anchor!==anchor||r.lastTick<0||t===0)){
    followSlot(layoutParts[anchor].pos)
@@ -1191,7 +1296,7 @@ function followAudio(r){
    document.querySelectorAll('[data-tick="'+anchor+'"]').forEach(g=>g.classList.add('running'))
    r.anchor=anchor
   }
-  $('scoreBeat').textContent='Comp. '+(1+Math.floor(t/meterSize()))+' · '+(beat+1)
+  $('scoreBeat').textContent='Comp. '+(1+Math.floor(absolute/meterSize()))+' · '+(beat+1)
   if(timer)[...$('beats').children].forEach((e,i)=>e.classList.toggle('hit',i===beat))
   r.lastTick=t
  }
@@ -1205,14 +1310,16 @@ function startWav(r){
  if(run!==r)return
  r.url=URL.createObjectURL(new Blob([encodePCM(r.pcm)],{type:'audio/wav'}))
  const a=r.audio=new Audio(r.url)
- a.loop=s.repeatScore&&!r.lead
- if(r.lead&&s.repeatScore)r.loopUrl=URL.createObjectURL(new Blob([encodePCM(r.pcm.subarray(r.leadFrames))],{type:'audio/wav'}))
+ const last=r.passes[r.passes.length-1]
+ a.loop=s.repeatScore&&!r.lead&&r.passes.length===1&&!r.more
+ if(s.repeatScore&&!a.loop&&!r.more)r.loopUrl=URL.createObjectURL(new Blob([encodePCM(r.pcm.subarray(r.leadFrames+last.from))],{type:'audio/wav'}))
  if(r.offset>0)a.currentTime=r.offset
  a.onended=()=>{
   if(run!==r)return
-  if(!s.repeatScore||!r.lead){stopPlay();return}
+  if(!s.repeatScore){stopPlay();return}
+  if(r.more){nextBatch(r);return}
   cancelAnimationFrame(r.frame)
-  r.loopUrl??=URL.createObjectURL(new Blob([encodePCM(r.pcm.subarray(r.leadFrames))],{type:'audio/wav'}))
+  r.passes=[{...last,from:0,lap:last.lap+1}];r.previous=0;r.wraps=0
   r.lead=0;r.lastTick=-1;a.src=r.loopUrl;a.loop=true
   a.play().then(()=>{if(run===r)followAudio(r)}).catch(()=>scoreError(r))
  }
@@ -1227,21 +1334,24 @@ async function startWeb(r){
   const src=ctx.createBufferSource()
   src.buffer=ctx.createBuffer(1,r.pcm.length,r.rate)
   src.buffer.getChannelData(0).set(r.pcm);src.connect(ctx.destination)
-  src.loopStart=r.lead;src.loopEnd=r.lead+r.duration;src.loop=s.repeatScore
-  src.onended=()=>{if(run===r)stopPlay()}
+  src.loopStart=r.lead+r.passes[r.passes.length-1].from/r.rate;src.loopEnd=r.lead+r.totalTime;src.loop=s.repeatScore&&!r.more
+  src.onended=()=>{if(run===r)r.more?nextBatch(r):stopPlay()}
   const at=ctx.currentTime
   src.start(at,r.offset)
   r.src=src;r.start=at-r.offset;followAudio(r)
  }catch{if(run===r)startWav(r)}
 }
-function startScoreAt(position=null){
- const events=s.score.concat(fillRests(s.score,s.meter))
+function nextBatch(r){
+ const lap=r.passes[r.passes.length-1].lap+1
+ releaseScore(r);run=null;startScoreAt(0,lap)
+}
+function startScoreAt(position=null,lap=0){
  if(timer){clearTimeout(timer);timer=-1;beats()}
  try{
-  const r=run={score:true,events,lastTick:-1,...mixScore(events,s.bpm,s.meter,!!timer)}
+  const r=run={score:true,lastTick:-1,...preparePasses(scoreSection(),lap)}
   leadIn(r,position===null?s.countBars:0,s.bpm,s.meter)
   r.offset=Math.max(0,Math.min((position||0)*r.step/r.rate,r.duration-.001))
-  if(r.lead){$('paper').scrollTop=0;$('paper').scrollLeft=0}
+  if(r.lead){followSlot(layoutParts[r.origin]?.pos)}
   $('runScore').textContent='■ Parar pauta'
   if(driver.value==='web')startWeb(r)
   else startWav(r)
@@ -1249,8 +1359,10 @@ function startScoreAt(position=null){
 }
 function restartScore(){
  if(!run?.score)return
- const time=scoreTime(run)-run.lead;const pos=time<0?null:(time%run.duration)*run.rate/run.step
- releaseScore(run);run=null;startScoreAt(pos)
+ const time=scoreTime(run)-run.lead
+ const point=locatePass(run,Math.max(0,time))
+ const lap=point.lap+(run.wraps||0)
+ releaseScore(run);run=null;startScoreAt(time<0?null:point.t,lap)
 }
 function playScore(){
  const already=run?.score
@@ -1524,7 +1636,7 @@ function changePractice(key,value){
 for(const k of ['direction','division','tone'])$(k).onchange=()=>changePractice(k,$(k).value)
 $('loop').onclick=()=>changePractice('loop',!s.loop)
 let tempoChange
-function tempo(delta=0){s.bpm=Math.max(30,Math.min(250,Math.round(+$('bpm').value+delta)));updateKnob();$('scoreTempo').value=$('speed').value=$('bpm').value=s.bpm;persist();clearTimeout(tempoChange);if(run?.score)tempoChange=setTimeout(restartScore,140)}
+function tempo(delta=0){s.bpm=Math.max(30,Math.min(250,Math.round(+$('bpm').value+delta)));displayLoop();updateKnob();$('scoreTempo').value=$('speed').value=$('bpm').value=s.bpm;persist();clearTimeout(tempoChange);if(run?.score)tempoChange=setTimeout(restartScore,140)}
 $('bpm').onchange=()=>tempo();$('speed').oninput=()=>{$('bpm').value=$('speed').value;tempo()};$('meter').onchange=()=>{stopPlay();s.meter=$('meter').value;beats();initScore();persist()}
 function tap(){let t=performance.now();if(t-last>=240&&t-last<=2000){$('bpm').value=60000/(t-last);tempo()}last=t}
 for(let k of ['notes','tab'])$(k).oninput=()=>{s[k]=$(k).value;if(k==='notes'&&s.modelId)$('studyNotes').textContent=s.notes;persist()}
