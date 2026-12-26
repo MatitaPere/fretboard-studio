@@ -1416,6 +1416,78 @@ function playScore(){
 }
 
 let visible=[],autoBounds=null
+const backingVoices=new Map()
+function bandVoice(type,m,rate){
+ const id=type+':'+m
+ if(backingVoices.has(id))return backingVoices.get(id)
+ const bass=type==='bass',keys=type==='keys',ride=type==='ride',hat=type==='hat'
+ const duration=bass?2.6:keys?3.1:ride?1.2:hat?.19:.5
+ const data=new Float32Array(Math.ceil(rate*duration))
+ // Damped partials with independent decay times. Rotate the phase once per sample.
+ function partial(freq,level,decay,delay=0){
+  const angle=2*Math.PI*freq/rate,damp=Math.exp(-1/(rate*decay))
+  const cs=Math.cos(angle)*damp,sn=Math.sin(angle)*damp
+  let a=level,b=0
+  for(let i=Math.round(delay*rate);i<Math.min(data.length,delay*rate+rate*decay*8);i++){
+   data[i]+=b
+   const temp=a*cs-b*sn
+   b=a*sn+b*cs;a=temp
+  }
+ }
+ const f=440*2**((m-69)/12)
+ if(bass){
+  partial(f,.88,.79);partial(f*2.001,.48,.38);partial(f*3.002,.24,.24)
+  partial(f*4.006,.085,.15);partial(f*6.01,-.09,.08);partial(f*8.025,-.06,.045)
+ }else if(keys){
+  partial(f,.75,.97);partial(f*1.002,.22,.78,.0007)
+  partial(f*2.001,.24,.46);partial(f*3.004,.11,.19);partial(f*4.01,.06,.12)
+  partial(f*7.06,.14,.067);partial(f*10.12,.048,.039)
+ }else if(type==='snare'){
+  partial(185+m*2,.59,.080);partial(324+m*3,.34,.048);partial(507,.21,.036)
+  partial(206,.18,.055,.008)
+ }else if(hat||ride){
+  for(const hz of (ride?[498,829,1726,2431,3163,4121,5892]:[3107,4289,5721,6843,8413,9659]))
+   partial(hz*(1+.002*m),ride?(hz<1000?.056:.095):.074,ride?.22:.022)
+ }
+ let seed=503+31*m,low=0,high=0
+ const attack=rate*(keys?.004:bass?.0018:.00045)
+ for(let i=0;i<data.length;i++){
+  const t=i/rate
+  if(t<.025||(!bass&&!keys)){
+   seed=(Math.imul(seed,1664525)+1013904223)>>>0
+   const noise=seed/2147483648-1
+   low+=.22*(noise-low);high+=.73*(noise-high)
+   if(type==='kick')data[i]=Math.sin(2*Math.PI*((54+m)*t+1.52*(1-Math.exp(-74*t))+.39*(1-Math.exp(-450*t))))*Math.exp(-14*t)+.19*high*Math.exp(-180*t)
+   else if(type==='snare')data[i]+=(high-low)*1.2*Math.exp(-14*t)+.29*(noise-high)*Math.exp(-7*t)
+   else if(hat||ride)data[i]+=(noise-high)*2.6*Math.exp(-(ride?5:34+m*5)*t)
+   else data[i]+=(high-low)*(keys?.05:.13)*Math.exp(-195*t)
+  }
+  data[i]*=Math.min(1,i/attack,(data.length-i)/350)
+ }
+ backingVoices.set(id,data)
+ return data
+}
+// Pick a close inversion that keeps shared notes in place across chord changes.
+function bandVoicing(chord,previous){
+ const pitches=chord.tones.filter(q=>chord.tones.length<5||q.d!=='5').map(q=>q.p).sort((a,b)=>a-b)
+ let best,cost=Infinity
+ for(let start=50;start<=65;start++){
+  const ix=pitches.indexOf(start%12)
+  if(ix<0)continue
+  const notes=pitches.map((_,i)=>start+(pitches[(ix+i)%pitches.length]-start%12+12)%12)
+  if(notes.at(-1)>76)continue
+  const center=(start+notes.at(-1))/2
+  let score=.24*(center-62)**2
+  if(previous){
+   const distance=(p,list)=>Math.min(...list.map(n=>Math.abs(n-p)))
+   for(const p of notes)score+=distance(p,previous)**2
+   for(const p of previous)score+=distance(p,notes)**2
+   score+=.75*Math.abs(notes.at(-1)-previous.at(-1))
+  }
+  if(score<cost){cost=score;best=notes}
+ }
+ return best
+}
 const bandPresets={
  minor:['Am7 | Dm7 | Em7 | Am7','pop'],
  jazz:['Dm7 | G7 | Cmaj7 | %','swing'],
@@ -1514,66 +1586,72 @@ function mixBand(b,bpm,meter){
  const bars=bandBars(b),beats=parseInt(meter),rate=44100,pulse=rate*60/bpm
  const frames=Math.round(bars.length*beats*pulse)
  if(frames>rate*180)throw Error('A base passa de 3 minutos. Encurte a sequência e use o loop.')
- const pcm=new Float32Array(frames),timeline=[],cache=new Map()
- let seed=503
- function voice(type,m){
-  const id=type+m
-  if(cache.has(id))return cache.get(id)
-  const pitched=type==='bass'||type==='keys',data=new Float32Array(Math.ceil(rate*(pitched?3:type==='hat'?.11:.42)))
-  const omega=2*Math.PI*440*2**((m-69)/12)
-  let prev=0
-  for(let i=0;i<data.length;i++){
-   const t=i/rate,x=t*omega
-   if(pitched){
-    const bass=type==='bass'
-    const tone=Math.sin(x)+(bass?.4:.22)*Math.sin(2*x+.65*Math.sin(x)*Math.exp(-7*t))+.14*Math.sin(3*x)*Math.exp(-5*t)
-    data[i]=tone*Math.min(1,t/(bass?.002:.006))*Math.exp(-(bass?1.9:1.35)*t)
-   }else if(type==='kick')data[i]=Math.sin(2*Math.PI*(51*t+2.6*(1-Math.exp(-42*t))))*Math.exp(-13*t)
-   else{
-    seed=(Math.imul(seed,1664525)+1013904223)>>>0
-    const noise=seed/2147483648-1
-    data[i]=type==='hat'?(noise-prev)*Math.exp(-49*t):(.67*noise+.33*Math.sin(1170*t))*Math.exp(-17*t)
-    prev=noise
-   }
-  }
-  cache.set(id,data);return data
- }
+ const pcm=new Float32Array(frames),timeline=[]
  function put(type,m,at,len,amp){
-  const start=Math.round(at*pulse),v=voice(type,m)
+  const start=Math.round(at*pulse),v=bandVoice(type,m,rate)
   const n=Math.min(v.length,frames-start,Math.round((at+len)*pulse)-start)
   for(let j=0;j<n;j++)pcm[start+j]+=amp*v[j]*Math.min(1,(n-j)/300)
  }
  const off=b.style==='pop'?.5:2/3
+ let previous=null
  bars.forEach((bar,i)=>{
   const start=i*beats
   if(b.drums)for(let j=0;j<beats;j++){
-   const t=start+j,back=j%2===1
-   put('hat',0,t,off,j===0?.075:.047)
-   if(b.style!=='swing'||back)put('hat',0,t+off,1-off,.038)
-   if(!back)put('kick',0,t,1,b.style==='swing'?.18:.39)
-   else put('snare',0,t,1,b.style==='swing'?.14:.29)
+   const t=start+j,back=j%2===1,v=(i+j)%3
+   if(b.style==='swing'){
+    put('ride',v,t,1.65,back?.117:.096)
+    if(back){
+     put('hat',1,t,.27,.102)
+     put('ride',2,t+off,.91,.083)
+    }
+    if(!j)put('kick',0,t,1,.205)
+    if(j===beats-1)put('snare',v,t,.85,.18)
+    else if(!back&&j>0)put('snare',v,t+off,.45,.098)
+   }else{
+    put('hat',v,t,off,!j?.117:back?.078:.095)
+    put('hat',1,t+off,1-off,j===beats-1?.089:.055)
+    if(!back)put('kick',i%2,t,1,.405)
+    else put('snare',v,t,1,.32)
+    if(beats===4&&j===1&&i%2===1)put('kick',0,t+off,1-off,.257)
+    if(j===beats-2&&i%2===0)put('snare',1,t+off,1-off,.064)
+   }
   }
   bar.forEach((c,k)=>{
    const len=beats/bar.length,t=start+k*len
    timeline.push({frame:Math.round(t*pulse),c,i,k})
    const bass=28+(pc(c.bass)+8)%12
    if(b.bass)for(let j=0;j<len;j++){
-    const dur=Math.min(1,len-j)
+    const dur=Math.min(1,len-j),swing=b.style==='swing',shuffle=b.style==='shuffle'
+    const fifth=c.tones.find(q=>q.d.endsWith('5'))
     let pitch=bass
-    if(j%2&&c.bass===c.root){
-     const fifth=c.tones.find(q=>q.d.endsWith('5'))
-     if(fifth)pitch=bass+step(fifth.d)
+    if(c.bass===c.root){
+     if(swing&&j%4!==0){
+      const tone=c.tones[j%Math.min(4,c.tones.length)]
+      pitch+=step(tone.d)
+     }else if((shuffle&&j%2||!shuffle&&j===2&&i%2)&&fifth)pitch+=step(fifth.d)
     }
     if(b.style==='pop'&&j%2)continue
     const span=b.style==='pop'?Math.min(2,len-j):dur
-    put('bass',pitch,t+j,span*(b.style==='shuffle'?.62:.92),.25)
-    if(b.style==='shuffle'&&dur===1)put('bass',pitch,t+j+off,.30,.105)
+    put('bass',pitch,t+j,(b.style==='pop'&&j===2&&len===4?1.43:span*(shuffle?.60:swing?.98:.88)),(j?.238:.27)*(swing||shuffle?.84:1))
+    if(b.style==='pop'&&j===2&&len===4)put('bass',bass,t+3.5,.42,.162)
+    if(shuffle&&dur===1)put('bass',pitch,t+j+off,.28,.13)
    }
    if(b.keys){
-    const voices=c.tones.filter(q=>c.tones.length<5||q.d!=='5').map(q=>53+(q.p+7)%12).sort((a,b)=>a-b)
-    const stab=(a,d,g)=>voices.forEach((pitch,v)=>put('keys',pitch,a+v*.006,d-v*.006,g/Math.sqrt(voices.length)))
-    stab(t,Math.min(len*.9,b.style==='pop'?1.65:.72),.21)
-    if(len>=3)stab(t+1+off,Math.min(.7,len-1-off),.145)
+    const voices=bandVoicing(c,previous);previous=voices
+    const stab=(a,d,g)=>voices.forEach((pitch,v)=>{
+     const delay=v*.004
+     put('keys',pitch,a+delay,d-delay,g*(v===voices.length-1?1.08:.95)/Math.sqrt(voices.length))
+    })
+    if(b.style==='pop'){
+     stab(t,Math.min(len*.97,1.87),.219)
+     if(len>=3)stab(t+1.5,Math.min(1.9,len-1.5),.158)
+    }else if(b.style==='swing'){
+     stab(t,Math.min(len*.91,.82),.198)
+     if(len>=3)stab(t+1+off,Math.min(1.15,len-1-off),.161)
+    }else{
+     stab(t,Math.min(len*.88,.56),.19)
+     for(let j=1;j<len;j+=2)stab(t+j,Math.min(.58,len-j),.169)
+    }
    }
   })
  })
