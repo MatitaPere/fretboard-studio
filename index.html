@@ -86,6 +86,26 @@ body.studying .num{top:4px;font-size:17px}
 body.studying .wood,body.studying #links{top:29px}
 body.studying #links{height:calc(100% - 29px)}
 body.studying.noNeck #scroll{display:none}
+#band[hidden]{display:none}
+#band{background:linear-gradient(#29241e,#191714);padding:14px 3%;border-block:1px solid #756044;display:grid;gap:11px;min-width:0;grid-template-columns:minmax(0,1fr)}
+#band strong{font:700 21px Georgia;color:#ffe3a9}
+#band label{display:flex;align-items:center;gap:6px;font-size:13px}
+#band .row{gap:8px}
+#bandTempo{width:67px}
+#bandText{flex:1;min-width:180px;font:17px Georgia;letter-spacing:.04em}
+#bandChart{display:flex;overflow-x:auto;gap:6px;padding-bottom:4px}
+#bandChart>div{flex:1 0 auto;min-width:90px;background:#100f0c;border:1px solid #584a36;border-radius:5px;display:flex;align-items:baseline;gap:12px;padding:9px}
+#bandChart span{font:700 20px Georgia;color:#ffe9bf}
+#bandChart small{color:#c39962;font-size:11px}
+#bandChart .current{border-color:#ffae38;background:#462710}
+#bandChart span.active{color:#ffb637;text-shadow:0 0 10px #ff9a2866}
+#bandLabel{color:#ffd18a;font-variant-numeric:tabular-nums}
+#bandMixer button{font-size:13px;padding:6px 10px}
+#neck.accompany .cell b{opacity:.32;outline:none;box-shadow:none}
+#neck.accompany .cell[data-band] b{opacity:0}
+#neck.accompany .cell[data-band]::after{content:attr(data-band);position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#fff0c9;border:2px solid #73caff;box-shadow:0 2px 5px #100900;color:#211205;font:bold 16px Georgia;text-shadow:none}
+#neck.accompany .cell.bandRoot::after{background:#ffb333;border-color:#ffde83}
+@media(max-width:800px){.toolbar{flex-wrap:wrap}#band .row{gap:6px}#bandText{flex-basis:100%}#band .end{margin-left:0}}
 #loopPanel[hidden]{display:none}
 #editor #loopPanel{background:#29231b;border-block:1px solid #675134;gap:10px 16px;font-size:13px}
 #loopPanel label{display:flex;align-items:center;gap:6px}
@@ -131,8 +151,30 @@ dialog.shelf{width:min(800px,96vw);max-height:86dvh}
 </div>
 <small id="hint"></small>
 </div>
-<div class="row toolbar"><button id="scoreToggle" onclick="toggleEditor()">Partitura + TAB</button><div class="row wrap" style="flex:1" id="tools"></div></div>
+<div class="row toolbar"><button id="scoreToggle" onclick="toggleEditor()">Partitura + TAB</button><button id="bandToggle">Backing track</button><div class="row wrap" style="flex:1" id="tools"></div></div>
 <div id="scroll"><div id="neck"></div></div>
+<section id="band" hidden>
+<div class="row wrap">
+<strong>Backing track</strong>
+<select id="bandPreset" aria-label="Progressões de exemplo"><option value="">Exemplos…</option><option value="minor">Pentatônica de Lá menor</option><option value="jazz">II–V–I em Dó</option><option value="blues">Blues em Lá · 12 compassos</option></select>
+<label>Levada<select id="bandStyle"><option value="pop">Pop rock</option><option value="swing">Swing</option><option value="shuffle">Shuffle</option></select></label>
+<label>Transpor<select id="bandKey" aria-label="Transpor em semitons"></select></label>
+<label><input type="number" min="30" max="250" id="bandTempo" aria-label="BPM da base"> BPM</label>
+<small id="bandMeter"></small>
+<button class="primary end" id="bandPlay">▶ Tocar base</button>
+</div>
+<div class="row wrap">
+<input id="bandText" aria-label="Progressão de acordes" spellcheck="false" maxlength="650" placeholder="Am7 | Dm7 | Em7 | Am7">
+<small>Separe compassos com | e acordes com espaço. % repete o compasso.</small>
+</div>
+<div id="bandChart"></div>
+<div class="row wrap" id="bandMixer">
+<button id="bandDrums">Bateria</button><button id="bandBass">Baixo</button><button id="bandKeys">Acordes</button>
+<button id="bandRepeat">↻ Loop da base</button>
+<button id="bandShow">Mostrar no braço</button>
+<small class="end" id="bandLabel"></small>
+</div>
+</section>
 <section id="editor" hidden><details hidden id="instructions"><summary>Orientações do estudo</summary><p id="studyNotes"></p></details>
 <div class="row wrap editstrip">
 <button id="capture" onclick="toggleCapture()">Gravar do braço</button>
@@ -471,6 +513,7 @@ const staffNames=['E','B','G','D','A','E']
 selectList('stringEdit',staffNames.map((name,j)=>[j,(j+1)+'ª '+name]),0)
 let studying=false,hideNeck=false
 function studyMode(on){
+ if(run?.band)stopPlay()
  studying=on
  document.body.classList.toggle('studying',on)
  document.body.classList.toggle('noNeck',hideNeck)
@@ -1373,8 +1416,252 @@ function playScore(){
 }
 
 let visible=[],autoBounds=null
+const bandPresets={
+ minor:['Am7 | Dm7 | Em7 | Am7','pop'],
+ jazz:['Dm7 | G7 | Cmaj7 | %','swing'],
+ blues:['A7 | D7 | A7 | % | D7 | % | A7 | % | E7 | D7 | A7 | E7','shuffle']
+}
+const bandTypes={...chords,'6':'1 3 5 6',m6:'1 b3 5 6','5':'1 5','7sus4':'1 4 5 b7','13':'1 3 b7 9 13','7b9':'1 3 5 b7 b9','7#9':'1 3 5 b7 #9',m11:'1 b3 5 b7 9 11','7#5':'1 3 #5 b7','7b5':'1 3 b5 b7'}
+function bandConfig(){
+ const b=s.band||{}
+ return {text:typeof b.text==='string'?b.text:bandPresets.minor[0],style:['pop','swing','shuffle'].includes(b.style)?b.style:'pop',key:Math.max(-6,Math.min(6,Math.round(+b.key)||0)),drums:b.drums!==false,bass:b.bass!==false,keys:b.keys!==false,repeat:b.repeat!==false,show:b.show!==false}
+}
+function bandChord(token,key){
+ const match=token.replaceAll('♭','b').replaceAll('♯','#').match(/^([A-Ga-g][#b]?)([^/]*)(?:\/([A-Ga-g][#b]?))?$/)
+ const fail=()=>{throw Error('Cifra não reconhecida: '+token)}
+ if(!match)fail()
+ const [,name,suffix,low]=match
+ const aliases={'':'Maior',M:'Maior',maj:'Maior',m:'Menor',min:'Menor','-':'Menor',dim:'Diminuto',aug:'Aumentado','+':'Aumentado',M7:'maj7','7M':'maj7','Δ7':'maj7','-7':'m7',min7:'m7',m7b5:'m7(b5)','ø':'m7(b5)','ø7':'m7(b5)',sus:'sus4','°':'Diminuto','°7':'dim7'}
+ const quality=Object.hasOwn(aliases,suffix)?aliases[suffix]:suffix
+ if(!Object.hasOwn(bandTypes,quality)||['Maior','Menor','Diminuto','Aumentado'].includes(suffix))fail()
+ function transpose(n){
+  const root=n[0].toUpperCase()+n.slice(1)
+  if(!key||Math.abs(key)===12)return root
+  return (key<0||root.includes('b')?'C Db D Eb E F Gb G Ab A Bb B':'C C# D D# E F F# G G# A A# B').split(' ')[(pc(root)+key+12)%12]
+ }
+ const root=transpose(name),bass=low?transpose(low):root
+ const tones=bandTypes[quality].split(' ').map(d=>({d,p:(pc(root)+step(d))%12,n:spell(d,root)}))
+ return {name:root+suffix+(low?'/'+bass:''),root,bass,tones}
+}
+function bandBars(b){
+ const input=b.text.trim().replace(/^\|+|\|+$/g,'').trim()
+ if(!input)throw Error('Digite uma progressão.')
+ const bars=[]
+ for(const item of input.split('|')){
+  const tokens=item.trim().split(/\s+/)
+  if(tokens[0]==='%'&&tokens.length===1&&bars.length)bars.push(bars.at(-1))
+  else{
+   if(!item.trim()||tokens.length>parseInt(s.meter))throw Error('Confira o compasso '+(bars.length+1)+'. Use até um acorde por pulso.')
+   bars.push(tokens.map(t=>bandChord(t,b.key)))
+  }
+  if(bars.length>64)throw Error('Use até 64 compassos.')
+ }
+ return bars
+}
+function bandPreview(){
+ const b=bandConfig(),chart=$('bandChart')
+ chart.replaceChildren()
+ $('bandMeter').textContent=s.meter
+ $('bandPlay').disabled=false
+ try{
+  const bars=bandBars(b)
+  bars.forEach((bar,i)=>{
+   const cell=document.createElement('div'),number=document.createElement('small')
+   number.textContent=i+1;cell.append(number)
+   for(const chord of bar){const label=document.createElement('span');label.textContent=chord.name;cell.append(label)}
+   chart.append(cell)
+  })
+  if(!b.drums&&!b.bass&&!b.keys)throw Error('Ative pelo menos um instrumento.')
+  $('bandLabel').textContent=bars.length+(bars.length===1?' compasso':' compassos')+' · '+(b.show?'Tônica em âmbar':'Braço livre')
+ }catch(e){$('bandPlay').disabled=true;$('bandLabel').textContent=e.message}
+}
+function bandUI(){
+ const b=bandConfig()
+ $('band').hidden=!s.bandOpen
+ $('bandToggle').classList.toggle('on',!!s.bandOpen)
+ $('bandToggle').setAttribute('aria-expanded',String(!!s.bandOpen))
+ $('bandTempo').value=s.bpm
+ $('bandText').value=b.text;$('bandStyle').value=b.style;$('bandKey').value=b.key
+ for(const k of ['drums','keys','bass','repeat','show']){
+  const el=$('band'+k[0].toUpperCase()+k.slice(1))
+  el.classList.toggle('on',b[k]);el.setAttribute('aria-pressed',String(b[k]))
+ }
+ if(s.bandOpen)bandPreview()
+}
+function bandEdit(change){
+ const resume=run?.band&&!('text' in change)?scoreTime(run)*run.rate/run.pulse:null
+ if(run?.band)stopPlay()
+ s.band={...bandConfig(),...change};bandUI();persist()
+ if(resume!==null&&!$('bandPlay').disabled)startBand(resume)
+}
+$('bandToggle').onclick=()=>{if(run?.band)stopPlay();s.bandOpen=!s.bandOpen;bandUI();persist()}
+$('bandKey').replaceChildren(...Array.from({length:13},(_,i)=>new Option(i>6?'+'+(i-6):String(i-6),i-6)))
+$('bandKey').onchange=()=>bandEdit({key:+$('bandKey').value})
+$('bandStyle').onchange=()=>bandEdit({style:$('bandStyle').value})
+$('bandTempo').onchange=()=>{$('bpm').value=$('bandTempo').value;tempo()}
+$('bandPreset').onchange=()=>{
+ const preset=bandPresets[$('bandPreset').value]
+ if(preset)bandEdit({text:preset[0],style:preset[1],key:0})
+ $('bandPreset').value=''
+}
+$('bandText').oninput=()=>{
+ if(run?.band)stopPlay()
+ s.band={...bandConfig(),text:$('bandText').value};bandPreview();persist()
+}
+for(const k of ['drums','keys','bass','repeat','show'])$('band'+k[0].toUpperCase()+k.slice(1)).onclick=()=>bandEdit({[k]:!bandConfig()[k]})
+// All instruments and chord changes share the same sample clock.
+function mixBand(b,bpm,meter){
+ const bars=bandBars(b),beats=parseInt(meter),rate=44100,pulse=rate*60/bpm
+ const frames=Math.round(bars.length*beats*pulse)
+ if(frames>rate*180)throw Error('A base passa de 3 minutos. Encurte a sequência e use o loop.')
+ const pcm=new Float32Array(frames),timeline=[],cache=new Map()
+ let seed=503
+ function voice(type,m){
+  const id=type+m
+  if(cache.has(id))return cache.get(id)
+  const pitched=type==='bass'||type==='keys',data=new Float32Array(Math.ceil(rate*(pitched?3:type==='hat'?.11:.42)))
+  const omega=2*Math.PI*440*2**((m-69)/12)
+  let prev=0
+  for(let i=0;i<data.length;i++){
+   const t=i/rate,x=t*omega
+   if(pitched){
+    const bass=type==='bass'
+    const tone=Math.sin(x)+(bass?.4:.22)*Math.sin(2*x+.65*Math.sin(x)*Math.exp(-7*t))+.14*Math.sin(3*x)*Math.exp(-5*t)
+    data[i]=tone*Math.min(1,t/(bass?.002:.006))*Math.exp(-(bass?1.9:1.35)*t)
+   }else if(type==='kick')data[i]=Math.sin(2*Math.PI*(51*t+2.6*(1-Math.exp(-42*t))))*Math.exp(-13*t)
+   else{
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0
+    const noise=seed/2147483648-1
+    data[i]=type==='hat'?(noise-prev)*Math.exp(-49*t):(.67*noise+.33*Math.sin(1170*t))*Math.exp(-17*t)
+    prev=noise
+   }
+  }
+  cache.set(id,data);return data
+ }
+ function put(type,m,at,len,amp){
+  const start=Math.round(at*pulse),v=voice(type,m)
+  const n=Math.min(v.length,frames-start,Math.round((at+len)*pulse)-start)
+  for(let j=0;j<n;j++)pcm[start+j]+=amp*v[j]*Math.min(1,(n-j)/300)
+ }
+ const off=b.style==='pop'?.5:2/3
+ bars.forEach((bar,i)=>{
+  const start=i*beats
+  if(b.drums)for(let j=0;j<beats;j++){
+   const t=start+j,back=j%2===1
+   put('hat',0,t,off,j===0?.075:.047)
+   if(b.style!=='swing'||back)put('hat',0,t+off,1-off,.038)
+   if(!back)put('kick',0,t,1,b.style==='swing'?.18:.39)
+   else put('snare',0,t,1,b.style==='swing'?.14:.29)
+  }
+  bar.forEach((c,k)=>{
+   const len=beats/bar.length,t=start+k*len
+   timeline.push({frame:Math.round(t*pulse),c,i,k})
+   const bass=28+(pc(c.bass)+8)%12
+   if(b.bass)for(let j=0;j<len;j++){
+    const dur=Math.min(1,len-j)
+    let pitch=bass
+    if(j%2&&c.bass===c.root){
+     const fifth=c.tones.find(q=>q.d.endsWith('5'))
+     if(fifth)pitch=bass+step(fifth.d)
+    }
+    if(b.style==='pop'&&j%2)continue
+    const span=b.style==='pop'?Math.min(2,len-j):dur
+    put('bass',pitch,t+j,span*(b.style==='shuffle'?.62:.92),.25)
+    if(b.style==='shuffle'&&dur===1)put('bass',pitch,t+j+off,.30,.105)
+   }
+   if(b.keys){
+    const voices=c.tones.filter(q=>c.tones.length<5||q.d!=='5').map(q=>53+(q.p+7)%12).sort((a,b)=>a-b)
+    const stab=(a,d,g)=>voices.forEach((pitch,v)=>put('keys',pitch,a+v*.006,d-v*.006,g/Math.sqrt(voices.length)))
+    stab(t,Math.min(len*.9,b.style==='pop'?1.65:.72),.21)
+    if(len>=3)stab(t+1+off,Math.min(.7,len-1-off),.145)
+   }
+  })
+ })
+ let peak=1
+ for(let i=0;i<frames;i++)peak=Math.max(peak,Math.abs(pcm[i])/.92)
+ if(peak>1)for(let i=0;i<frames;i++)pcm[i]/=peak
+ return {pcm,timeline,pulse,beats,rate}
+}
+function unmarkBand(){
+ $('neck').classList.remove('accompany')
+ document.querySelectorAll('#neck [data-band]').forEach(el=>{el.removeAttribute('data-band');el.classList.remove('bandRoot')})
+}
+function followBand(r){
+ if(run!==r)return
+ const f=Math.floor(scoreTime(r)*r.rate)%r.pcm.length
+ const entry=r.timeline.findLast(x=>x.frame<=f)||r.timeline[0]
+ const beat=Math.floor((f+.5)/r.pulse)%r.beats
+ if(r.entry!==entry){
+  r.entry=entry
+  const chart=$('bandChart'),cell=chart.children[entry.i],c=entry.c
+  chart.querySelectorAll('.current,.active').forEach(el=>el.classList.remove('current','active'))
+  cell.classList.add('current');cell.children[entry.k+1].classList.add('active')
+  const a=cell.getBoundingClientRect(),z=chart.getBoundingClientRect()
+  if(a.left<z.left||a.right>z.right)chart.scrollLeft+=a.left-z.left
+  if(r.config.show){
+   unmarkBand();$('neck').classList.add('accompany')
+   const [lo,hi]=view.bounds
+   tuning.forEach((m,j)=>{
+    for(let fret=lo;fret<=hi;fret++){
+     const el=$('p'+j+'-'+fret),tone=c.tones.find(q=>q.p===(m+fret)%12)
+     if(el&&tone){
+      el.setAttribute('data-band',s.display==='Graus'?tone.d:tone.n);el.classList.toggle('bandRoot',tone.d==='1')
+     }
+    }
+   })
+  }
+  r.beat=-1
+ }
+ if(r.beat!==beat){
+  r.beat=beat
+  $('bandLabel').textContent='Comp. '+(entry.i+1)+' · '+(beat+1)+'   /   '+entry.c.name+'   '+entry.c.tones.map(q=>q.n).join('  ')
+  ;[...$('beats').children].forEach((e,i)=>e.classList.toggle('hit',i===beat))
+ }
+ r.frame=requestAnimationFrame(()=>followBand(r))
+}
+function stopBand(r){
+ cancelAnimationFrame(r.frame)
+ if(r.audio){r.audio.onended=r.audio.onerror=null;r.audio.pause();r.audio.removeAttribute('src');r.audio.load()}
+ if(r.url)URL.revokeObjectURL(r.url)
+ if(r.src){r.src.onended=null;try{r.src.stop()}catch{}r.src.disconnect()}
+ $('bandPlay').textContent='▶ Tocar base';unmarkBand();beats();bandPreview()
+}
+function bandWav(r){
+ r.url=URL.createObjectURL(new Blob([encodePCM(r.pcm)],{type:'audio/wav'}))
+ const a=r.audio=new Audio(r.url)
+ a.loop=r.config.repeat
+ if(r.offset)a.currentTime=r.offset
+ a.onended=()=>{if(run===r)stopPlay()}
+ a.onerror=()=>scoreError(r)
+ a.play().then(()=>followBand(r)).catch(()=>scoreError(r))
+}
+async function startBand(position){
+ position??=run?.band?scoreTime(run)*run.rate/run.pulse:0
+ stopPlay()
+ if(timer)metro()
+ try{
+  const config=bandConfig(),r=run={band:true,config,...mixBand(config,s.bpm,s.meter)}
+  r.offset=(position*r.pulse%r.pcm.length)/r.rate
+  $('bandPlay').textContent='■ Parar base'
+  if(driver.value==='web'){
+   try{
+    if(!ctx||ctx.state==='closed'){ctx=new (window.AudioContext||window.webkitAudioContext)();analyser=null}
+    if(ctx.state!=='running')await ctx.resume()
+    if(run!==r)return
+    const src=r.src=ctx.createBufferSource()
+    src.buffer=ctx.createBuffer(1,r.pcm.length,r.rate)
+    src.buffer.getChannelData(0).set(r.pcm);src.connect(ctx.destination)
+    src.loop=config.repeat;src.onended=()=>{if(run===r)stopPlay()}
+    r.start=ctx.currentTime-r.offset;src.start(ctx.currentTime,r.offset)
+   }catch{if(run===r)bandWav(r);return}
+   followBand(r)
+  }else bandWav(r)
+ }catch(e){stopPlay();$('bandLabel').textContent=e.message}
+}
+$('bandPlay').onclick=()=>run?.band?stopPlay():startBand()
+
 function draw(){
-stopPlay();practiceControls();view=lessonView()
+stopPlay();practiceControls();bandUI();view=lessonView()
 autoBounds=null
 initScore()
 const region=$('range')
@@ -1416,6 +1703,7 @@ html+='<button id="p'+id+'" data-pitch="'+note+'" class="cell '+(member&&view.sc
 neck.innerHTML=html+'<svg id="links">'+s.lines.filter(([a,b])=>coords[a]&&coords[b]).map(([a,b,c])=>'<line stroke="'+colors[c]+'" stroke-width="3" x1="'+coords[a][0]+'%" y1="'+coords[a][1]+'%" x2="'+coords[b][0]+'%" y2="'+coords[b][1]+'%"/>').join('')+'</svg>'
 }
 function touchNote(j,f){
+if(run?.band){sound(tuning[j]+f);return}
 if(s.editor&&capturing){enterScore([[j,f]]);sound(tuning[j]+f);return}
 
 let id=j+'-'+f,exists=visible.some(v=>v.id===id),old=s.marks[id]
@@ -1532,7 +1820,7 @@ async function sound(m,click=false,gain=1){
   src.isClick=click;live.add(src);src.onended=()=>live.delete(src);src.start();statusText.textContent='Web Audio · ativo'
  }catch(e){driver.value='wav';write('driver','wav');return nativeSound(m,click,gain)}
 }
-driver.onchange=()=>{write('driver',driver.value);if(run?.score)restartScore();else sound(69)}
+driver.onchange=()=>{write('driver',driver.value);if(run?.score)restartScore();else if(run?.band)startBand();else sound(69)}
 $('testAudio').onclick=()=>sound(69)
 statusText.textContent='Teste · Lá 440 Hz'
 let nextTime=0,run=null,scheduled=null,tail=null
@@ -1542,6 +1830,7 @@ function muteNotes(){
  for(const src of live)if(!src.isClick){try{src.stop()}catch{}live.delete(src)}
 }
 function stopPlay(cut=true){
+ if(run?.band)stopBand(run)
  releaseScore(run)
  clearFocus()
  if(autoBounds&&view)renderBoard(view.bounds)
@@ -1609,6 +1898,7 @@ function beats(){$('beats').innerHTML='<i class="dot"></i>'.repeat(parseInt(s.me
 function beatClick(){sound(beat?81:88,true);[...$('beats').children].forEach((e,i)=>e.classList.toggle('hit',i===beat));beat=(beat+1)%parseInt(s.meter)}
 function tick(){beatClick();timer=setTimeout(tick,60000/s.bpm)}
 function metro(){
+ if(run?.band)stopPlay()
  if(run?.score){
   timer=timer?null:-1;beats();restartScore()
   $('start').textContent=timer?'■ Parar':'▶ Iniciar';$('start').classList.toggle('running',!!timer);return
@@ -1629,15 +1919,15 @@ function practiceControls(){
  $('loop').classList.toggle('on',s.loop);$('loop').setAttribute('aria-pressed',String(s.loop))
 }
 function changePractice(key,value){
- const restart=run&&!run.onlyChord,scoreWas=run?.score
+ const restart=run&&!run.band&&!run.onlyChord,scoreWas=run?.score
  stopPlay();s[key]=value;practiceControls();persist()
  if(restart)scoreWas?playScore():sequence()
 }
 for(const k of ['direction','division','tone'])$(k).onchange=()=>changePractice(k,$(k).value)
 $('loop').onclick=()=>changePractice('loop',!s.loop)
 let tempoChange
-function tempo(delta=0){s.bpm=Math.max(30,Math.min(250,Math.round(+$('bpm').value+delta)));displayLoop();updateKnob();$('scoreTempo').value=$('speed').value=$('bpm').value=s.bpm;persist();clearTimeout(tempoChange);if(run?.score)tempoChange=setTimeout(restartScore,140)}
-$('bpm').onchange=()=>tempo();$('speed').oninput=()=>{$('bpm').value=$('speed').value;tempo()};$('meter').onchange=()=>{stopPlay();s.meter=$('meter').value;beats();initScore();persist()}
+function tempo(delta=0){s.bpm=Math.max(30,Math.min(250,Math.round(+$('bpm').value+delta)));displayLoop();updateKnob();$("bandTempo").value=s.bpm;if(run?.band)startBand();$('scoreTempo').value=$('speed').value=$('bpm').value=s.bpm;persist();clearTimeout(tempoChange);if(run?.score)tempoChange=setTimeout(restartScore,140)}
+$('bpm').onchange=()=>tempo();$('speed').oninput=()=>{$('bpm').value=$('speed').value;tempo()};$('meter').onchange=()=>{stopPlay();s.meter=$('meter').value;bandUI();beats();initScore();persist()}
 function tap(){let t=performance.now();if(t-last>=240&&t-last<=2000){$('bpm').value=60000/(t-last);tempo()}last=t}
 for(let k of ['notes','tab'])$(k).oninput=()=>{s[k]=$(k).value;if(k==='notes'&&s.modelId)$('studyNotes').textContent=s.notes;persist()}
 function page(tab){$('notes').hidden=tab;$('tab').hidden=$('tabTools').hidden=!tab;$('nBtn').classList.toggle('on',!tab);$('tBtn').classList.toggle('on',tab);if(rec)recordTab()}
