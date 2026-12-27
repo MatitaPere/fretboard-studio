@@ -131,11 +131,18 @@ dialog.studyDetail>strong{display:block;color:#fdd28b;margin-top:15px}dialog.stu
 .taskCard{padding:16px 0;border-top:1px solid var(--edge);overflow-wrap:anywhere}
 .taskCard p{white-space:pre-wrap;font-size:16px;margin:10px 0;line-height:1.5}
 .taskCard summary{cursor:pointer;font-weight:600}.taskCard small{display:block;margin-top:6px}
+#studentBar[hidden]{display:none}
+#studentBar{padding:10px 3%;background:#201c17;border-bottom:1px solid #6d5838}
+#timeRead{font:700 20px monospace;color:#ffc86c}
+#timeTask{margin-right:auto;overflow-wrap:anywhere}
+.taskCard summary{cursor:pointer;color:#fcd999;margin-top:6px}
+.taskCard details p{white-space:pre-wrap;overflow-wrap:anywhere}
 .studentMode .top>button,.studentMode .heading>button,.studentMode .heading>.row{display:none}
 #modal h2{overflow-wrap:anywhere}
 </style>
 <header><div class="top"><div class="brand">Fretboard Studio</div><nav><button class="active" onclick="window.scrollTo(0,0)">Aula</button><button onclick="library()">Biblioteca</button><button onclick="students()">Alunos</button></nav><div class="vent" aria-hidden="true"></div><button class="end" onclick="fresh()" data-i="plus">Nova aula</button></div></header>
 <main>
+<div id="studentBar" class="row wrap" hidden><strong id="timeTask"></strong><output id="timeRead">00:00:00</output><button id="clockToggle">Iniciar tempo</button><button class="primary" id="clockSave">Registrar prática</button></div>
 <div class="row heading"><h1 id="title"></h1><button class="flat" title="Renomear aula" onclick="renameLesson()" data-i="pen"></button><div class="row end mobile"><button onclick="share()" data-i="share">Compartilhar</button><button class="primary" onclick="saveLesson()" data-i="save">Salvar aula</button></div></div>
 <section class="panel">
 <div class="row controls"><label>Tônica<select id="root"></select></label><label>Tipo<select id="kind"><option>Escala</option><option>Acorde</option><option>Arpejo</option><option>Livre</option></select></label><label>Estrutura<select id="shape"></select></label><label>Braço<select id="range"></select></label><div class="row end mobile"><div class="seg" id="display"></div></div></div>
@@ -2440,9 +2447,10 @@ function studentCard(name,tab='Tarefas'){
  const p=profile(name),lessons=db.filter(x=>x.student===name)
  box(name);modal.className='shelf'
  const tabs=sectionBar(modal,btn('Alunos',students))
- for(const t of ['Tarefas','Histórico','Repertório','Notas privadas'])tabs.append(btn(t,()=>studentCard(name,t),tab===t))
+ for(const t of ['Tarefas','Progresso','Histórico','Repertório','Notas privadas'])tabs.append(btn(t,()=>studentCard(name,t),tab===t))
  const reload=()=>studentCard(name,tab)
  const commit=()=>{if(saveProfile(name,p))reload()}
+ if(tab==='Progresso')return teacherJournal(name,p)
  if(tab==='Histórico'){
   sectionBar(modal,btn('Nova aula',()=>openStudy({...blank(),student:name})),btn('Salvar aula atual como cópia',()=>{
    const copy={...structuredClone(s),student:name,title:title(),id:Date.now(),date:new Date().toLocaleDateString('pt-BR')}
@@ -2510,58 +2518,240 @@ function assignment(name,song,i=-1){
   const x=options[+source.value][1],title=titleField.value.trim()||x?.title
   if(!title)return titleField.focus()
   if(x&&!bpm.reportValidity())return
-  const row={title,notes:note.value.trim(),due:due.value,done:!!t.done,lesson:x?{...cleanLesson(x),bpm:+bpm.value||x.bpm}:null}
+  const row={...t,practiceId:t.practiceId||practiceId(),title,notes:note.value.trim(),due:due.value,done:!!t.done,lesson:x?{...cleanLesson(x),bpm:+bpm.value||x.bpm}:null}
   if(i<0)items.push(row);else items[i]=row
   if(saveProfile(name,p))back()
  })
 }
 function planData(name){
  const p=profile(name)
- const clean=({title,notes,due,lesson})=>({title,notes,due,lesson:lesson?cleanLesson(lesson):null})
+ if(allWork(p).some(t=>!t.practiceId)){
+  for(const t of allWork(p))t.practiceId??=practiceId()
+  if(!saveProfile(name,p))return null
+ }
+ const clean=({practiceId,title,notes,due,lesson})=>({practiceId,title,notes,due,lesson:lesson?cleanLesson(lesson):null})
  return {tasks:p.tasks.filter(t=>!t.done).map(clean),songs:p.songs.map(clean)}
 }
 function planPreview(name){
- const plan=planData(name)
+ const plan=planData(name);if(!plan)return
  box('Conferir plano de estudo');modal.className='shelf'
- shelfText(modal,'p','O arquivo inclui as tarefas abertas, o repertório e as aulas vinculadas, com suas anotações. O aluno pode marcar o progresso no próprio navegador.','studyDesc')
+ shelfText(modal,'p','O arquivo inclui as tarefas abertas, o repertório e as aulas vinculadas, com suas anotações. O aluno pode cronometrar a prática, registrar BPM e baixar um relatório para enviar a você. Importe o JSON na aba Progresso da ficha.','studyDesc')
  for(const t of [...plan.tasks,...plan.songs]){
   const el=shelfText(modal,'details','', 'taskCard')
   shelfText(el,'summary',t.title)
   shelfText(el,'p',[t.notes,t.lesson?.title,t.lesson?.notes].filter(Boolean).join('\n\n')||'Sem anotações.')
  }
- sectionBar(modal,btn('Voltar',()=>studentCard(name)),btn('Baixar HTML interativo',()=>downloadPlan(plan)))
+ sectionBar(modal,btn('Voltar',()=>studentCard(name)),btn('Prévia do aluno',()=>downloadPlan(plan,true)),btn('Baixar HTML interativo',()=>downloadPlan(plan)))
 }
-function downloadPlan(plan){
+function downloadPlan(plan,preview=false){
  const clean=document.implementation.createHTMLDocument('Plano de estudo')
  clean.documentElement.innerHTML=pristineApp;clean.documentElement.lang='pt-BR';clean.querySelector('#payload')?.remove()
  const first=[...plan.tasks,...plan.songs].find(t=>t.lesson)?.lesson||{...blank(),title:'Prática livre'}
  const data=document.createElement('script');data.id='payload'
  data.textContent='window.studentPlan='+JSON.stringify(plan).replaceAll('<','\\u003c')+';window.lessonData='+JSON.stringify(first).replaceAll('<','\\u003c')
  clean.querySelector('script').before(data)
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['<!doctype html>'+clean.documentElement.outerHTML],{type:'text/html;charset=utf-8'}));a.download='Plano_de_estudo.html';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);modal.close()
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['<!doctype html>'+clean.documentElement.outerHTML],{type:'text/html;charset=utf-8'}));if(preview){a.target='_blank';a.rel='noopener'}else a.download='Plano_de_estudo.html'
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);if(!preview)modal.close()
+}
+function practiceId(){return crypto.randomUUID()}
+function timeLabel(seconds){
+ const h=Math.floor(seconds/3600),m=Math.floor(seconds/60)%60
+ return (h?h+'h ':'')+String(m).padStart(2,'0')+'min '+String(seconds%60).padStart(2,'0')+'s'
+}
+function allWork(plan){return [...plan.tasks,...plan.songs]}
+function sessionKey(t){return 'journal:'+t.practiceId}
+const practiceMemory=new Map()
+let journalVolatile=false
+function getLog(t){return practiceMemory.get(t.practiceId)||read(sessionKey(t),{sessions:[],done:false})}
+function storeLog(t,log){
+ practiceMemory.set(t.practiceId,log)
+ if(!write(sessionKey(t),log))journalVolatile=true
+}
+function byDate(a,b){return a.at-b.at}
+function totalTime(rows){return rows.reduce((n,r)=>n+r.seconds,0)}
+function statsLine(rows){
+ if(!rows.length)return 'Sem sessões registradas'
+ const ordered=[...rows].sort(byDate),bpms=ordered.map(r=>r.bpm).filter(Boolean)
+ const tempo=bpms.length>1?' · '+bpms[0]+' → '+bpms.at(-1)+' BPM':bpms.length?' · '+bpms[0]+' BPM':''
+ return timeLabel(totalTime(rows))+' · '+rows.length+(rows.length===1?' sessão':' sessões')+tempo
+}
+function journalCard(parent,t,rows){
+ const el=document.createElement('div');el.className='taskCard'
+ shelfText(el,'strong',t.title)
+ shelfText(el,'small',statsLine(rows))
+ if(rows.length){
+  const detail=shelfText(el,'details','')
+  shelfText(detail,'summary','Ver registros')
+  for(const row of [...rows].sort((a,b)=>byDate(b,a))){
+   const date=new Date(row.at).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})
+   shelfText(detail,'p',date+' · '+timeLabel(row.seconds)+(row.bpm?' · '+row.bpm+' BPM':'')+(row.note?'\n'+row.note:''))
+  }
+ }
+ parent.append(el);return el
+}
+function reportData(plan){
+ return {format:'FretboardPractice-1',items:allWork(plan).map(t=>({practiceId:t.practiceId,title:t.title,...getLog(t)})).filter(x=>x.done||x.sessions.length)}
+}
+function exportReport(){
+ const report=reportData(window.studentPlan)
+ if(!report.items.length)return msg('Registre uma sessão ou conclua uma tarefa antes de baixar.')
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(report)],{type:'application/json'}))
+ a.download='Fretboard_pratica_'+new Date().toISOString().slice(0,10)+'.json'
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
+function applyReport(profileData,data){
+ const rows=allWork(profileData)
+ const bad=()=>{throw Error('Confira se este relatório pertence ao plano deste aluno.')}
+ if(data?.format!=='FretboardPractice-1'||!Array.isArray(data.items)||!data.items.length)bad()
+ let added=0,completed=0
+ const copy=structuredClone(profileData),targets=allWork(copy)
+ for(const item of data.items){
+  const i=rows.findIndex(t=>t.practiceId&&t.practiceId===item.practiceId)
+  if(i<0||typeof item.done!=='boolean'||!Array.isArray(item.sessions))bad()
+  const target=targets[i]
+  target.sessions??=[]
+  const ids=new Set(target.sessions.map(x=>x.id))
+  for(const {id,at,seconds,bpm,note} of item.sessions){
+   if(typeof id!=='string'||!id.length||id.length>80||!Number.isSafeInteger(at)||at<=0||at>8640000000000000||!Number.isInteger(seconds)||seconds<1||seconds>86400||!(bpm===null||Number.isInteger(bpm)&&bpm>=30&&bpm<=250)||typeof note!=='string'||note.length>600)bad()
+   if(!ids.has(id)){target.sessions.push({id,at,seconds,bpm,note});ids.add(id);added++}
+  }
+  if(item.done&&!target.reportedDone){target.reportedDone=true;completed++}
+ }
+ return {copy,added,completed}
+}
+function teacherJournal(name,p){
+ const file=document.createElement('input');file.type='file';file.accept='.json,application/json';file.hidden=true
+ const back=()=>studentCard(name,'Progresso')
+ sectionBar(modal,btn('Importar relatório',()=>file.click()));modal.append(file)
+ shelfText(modal,'p','Receba o JSON baixado pelo aluno em Meu plano. A conclusão informada pelo aluno aparece aqui para sua revisão.','studyDesc')
+ const items=allWork(p).filter(t=>t.sessions?.length||t.reportedDone)
+ if(!items.length)shelfText(modal,'small','Nenhum relatório recebido.')
+ else{
+  shelfText(modal,'h3','Tempo total · '+timeLabel(totalTime(items.flatMap(t=>t.sessions||[]))))
+  for(const t of items){
+   const card=journalCard(modal,t,t.sessions||[])
+   if(t.reportedDone)shelfText(card,'small','Aluno marcou como concluída')
+  }
+ }
+ file.onchange=async()=>{
+  const f=file.files[0];if(!f)return
+  try{
+   if(f.size>5000000)throw Error()
+   const report=JSON.parse(await f.text())
+   const {added,completed}=applyReport(profile(name),report)
+   box('Progresso de '+name)
+   shelfText(modal,'p',added+' novos registros · '+completed+' novas conclusões. As tarefas do professor permanecem como estão.','studyDesc')
+   const bar=sectionBar(modal,btn('Voltar',back))
+   if(added||completed)bar.append(btn('Importar',()=>{
+    try{if(saveProfile(name,applyReport(profile(name),report).copy))back()}
+    catch{back();msg('Confira o plano e tente de novo.')}
+   },true))
+  }catch{file.value='';shelfText(modal,'p','Relatório inválido ou de outro plano. Nenhum registro foi alterado.','studyDesc')}
+ }
+}
+let activeTask=null,studyClock=null,clockStart=null,accumulated=0
+function clockSeconds(){return Math.min(86400,Math.floor((accumulated+(clockStart===null?0:performance.now()-clockStart))/1000))}
+function showClock(){
+ const t=clockSeconds()
+ $('timeRead').textContent=[Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(n=>String(n).padStart(2,'0')).join(':')
+ $('clockToggle').textContent=clockStart===null?(accumulated?'Continuar':'Iniciar tempo'):'Pausar'
+}
+function pauseClock(){
+ if(clockStart!==null)accumulated+=performance.now()-clockStart
+ clearInterval(studyClock);clockStart=null;showClock()
+}
+function beginWork(t){
+ if(activeTask!==t){pauseClock();accumulated=0}
+ activeTask=t
+ loadLesson(t.lesson||{...blank(),title:t.title,notes:t.notes||''})
+ $('studentBar').hidden=false;$('timeTask').textContent=t.title
+ showClock()
+}
+$('clockToggle').onclick=()=>{
+ if(clockStart!==null)return pauseClock()
+ clockStart=performance.now();studyClock=setInterval(showClock,500);showClock()
+}
+function logPractice(t){
+ const current=t===activeTask
+ if(current)pauseClock()
+ const tempo=run?.score?run.passes.find(p=>p.lap===run.iteration)?.bpm||run.passes.at(-1)?.bpm:s.bpm
+ stopPlay()
+ const elapsed=current?clockSeconds():0
+ box('Registrar prática')
+ shelfText(modal,'strong',t.title)
+ function numberField(label,v,min,max){
+  const l=shelfText(modal,'label',label),e=field(v,label)
+  e.type='number';e.min=min;e.max=max;l.append(e);return e
+ }
+ const minutes=numberField('Minutos',Math.floor(elapsed/60),0,1440)
+ const seconds=numberField('Segundos',elapsed%60,0,59)
+ const bpm=numberField('BPM tocado (opcional)',current&&t.lesson?tempo:t.lesson?.bpm||'',30,250)
+ const comment=document.createElement('textarea');comment.placeholder='O que funcionou? Onde travou?';comment.maxLength=600;modal.append(comment)
+ const error=shelfText(modal,'small','')
+ sectionBar(modal,btn('Cancelar',()=>modal.close()),btn('Salvar registro',()=>{
+  if(![minutes,seconds,bpm].every(el=>el.reportValidity()))return
+  const duration=60*Number(minutes.value)+Number(seconds.value)
+  if(duration<1||duration>86400){error.textContent='Informe um tempo entre 1 segundo e 24 horas.';return}
+  const log=getLog(t)
+  log.sessions.push({id:practiceId(),at:Date.now(),seconds:duration,bpm:bpm.value?Number(bpm.value):null,note:comment.value.trim()})
+  if(current){accumulated=0;showClock()}
+  myPlanAfterSave(t,log)
+ },true))
+}
+function myPlanAfterSave(t,log){
+ storeLog(t,log);myPlan()
+}
+$('clockSave').onclick=()=>logPractice(activeTask)
+function recoverJournal(todo){
+ const file=document.createElement('input');file.type='file';file.accept='.json,application/json';file.hidden=true
+ const bar=sectionBar(modal,btn('Baixar relatório',exportReport),btn('Recuperar histórico',()=>file.click()))
+ bar.append(file)
+ file.onchange=async()=>{
+  const f=file.files[0];if(!f)return
+  try{
+   if(f.size>5000000)throw Error()
+   const report=JSON.parse(await f.text()),tasks=allWork(todo)
+   const matching=report.items.filter(item=>tasks.some(t=>t.practiceId===item.practiceId))
+   const present=tasks.map(t=>({practiceId:t.practiceId,sessions:getLog(t).sessions,reportedDone:getLog(t).done}))
+   const result=applyReport({tasks:present,songs:[]},{...report,items:matching})
+   box('Recuperar histórico')
+   shelfText(modal,'p',result.added+' novos registros · '+result.completed+' novas conclusões. Somente itens deste plano serão recuperados.','studyDesc')
+   const controls=sectionBar(modal,btn('Cancelar',myPlan))
+   if(result.added||result.completed)controls.append(btn('Recuperar',()=>{
+    result.copy.tasks.forEach((t,i)=>storeLog(tasks[i],{sessions:t.sessions,done:!!t.reportedDone}))
+    myPlan()
+   },true))
+  }catch{file.value='';shelfText(modal,'p','Escolha o JSON de progresso de uma tarefa deste plano.','studyDesc')}
+ }
 }
 function myPlan(){
- stopPlay();box('Meu plano de estudo');modal.className='shelf'
- const todo=window.studentPlan
- for(const [label,rows] of [['Tarefas',todo.tasks],['Repertório',todo.songs]]){
-  if(!rows.length)continue
+ pauseClock();stopPlay();box('Meu plano de estudo');modal.className='shelf'
+ const todo=window.studentPlan,rows=allWork(todo).flatMap(t=>getLog(t).sessions)
+ const doneCount=todo.tasks.filter(t=>getLog(t).done).length
+ shelfText(modal,'h3',doneCount+' de '+todo.tasks.length+' tarefas concluídas · '+timeLabel(totalTime(rows)))
+ if(activeTask&&accumulated>0){
+  const bar=sectionBar(modal)
+  shelfText(bar,'small','Sessão pausada · '+activeTask.title+' · '+timeLabel(clockSeconds()))
+  bar.append(btn('Registrar',()=>logPractice(activeTask)),btn('Descartar tempo',()=>{accumulated=0;showClock();myPlan()}))
+ }
+ recoverJournal(todo)
+ if(journalVolatile)shelfText(modal,'p','Armazenamento indisponível. Baixe o relatório antes de fechar a página.','studyDesc')
+ shelfText(modal,'small','O progresso fica neste navegador. Envie o JSON ao professor para compartilhar tempos, BPM, conclusões e comentários.')
+ for(const [label,items] of [['Tarefas',todo.tasks],['Repertório',todo.songs]]){
+  if(!items.length)continue
   shelfText(modal,'h3',label)
-  for(const t of rows){
-   const el=document.createElement('div');el.className='taskCard'
-   shelfText(el,'strong',t.title)
+  for(const t of items){
+   const log=getLog(t),el=journalCard(modal,t,log.sessions)
    if(t.due)shelfText(el,'small','Até '+t.due.split('-').reverse().join('/'))
    if(t.notes)shelfText(el,'p',t.notes)
    const row=sectionBar(el)
-   if(t.lesson)row.append(btn('Praticar · '+t.lesson.bpm+' BPM',()=>loadLesson(t.lesson)))
-   if(label==='Tarefas'){
-    const key='completed:'+JSON.stringify([todo.tasks.indexOf(t),t.title,t.due,t.notes,t.lesson?.title,t.lesson?.bpm])
-    const done=read(key,false)
-    row.append(btn(done?'Concluída ✓':'Marcar como feita',()=>{if(write(key,!done))myPlan()},done))
-   }
-   modal.append(el)
+   const start=btn('Praticar'+(t.lesson?' · '+t.lesson.bpm+' BPM':''),()=>beginWork(t))
+   start.disabled=!!(accumulated&&activeTask!==t)
+   row.append(start,btn('Registrar tempo',()=>logPractice(t)))
+   if(label==='Tarefas')row.append(btn(log.done?'Concluída ✓':'Marcar como feita',()=>myPlanAfterSave(t,{...log,done:!log.done}),log.done))
   }
  }
- shelfText(modal,'small','O progresso fica neste navegador. Não há sincronização com o professor.')
 }
 function share(){stopPlay();box('Compartilhar aula');modal.insertAdjacentHTML('beforeend','<p>Envie o arquivo HTML ao aluno. Ele pode abrir a aula interativa no navegador, inclusive offline. O cadastro e a biblioteca ficam de fora.</p><br>');action('Baixar aula interativa',()=>{
 let clone=document.documentElement.cloneNode(true);clone.querySelector('#paper').replaceChildren();clone.querySelector('body').classList.remove('studying','noNeck');clone.querySelector('#focusScore').textContent='Modo estudo';clone.querySelector('dialog').removeAttribute('open');clone.querySelector('dialog').replaceChildren();clone.querySelector('#flash').hidden=true;clone.querySelector('#payload')?.remove();clone.querySelector('#start').textContent='▶ Iniciar';clone.querySelector('#start').classList.remove('running');clone.querySelector('#needle').removeAttribute('style');clone.querySelectorAll('[data-i]').forEach(e=>e.removeAttribute('data-i'));clone.querySelector('#rec').textContent='Capturar notas do braço'
@@ -2572,6 +2762,8 @@ if(window.studentPlan){
  document.body.classList.add('studentMode')
  const nav=document.querySelector('nav')
  nav.replaceChildren(btn('Meu plano',myPlan,true))
+ const first=allWork(window.studentPlan).find(t=>t.lesson)||allWork(window.studentPlan)[0]
+ if(first)beginWork(first)
  myPlan()
 }
 if(typeof ResizeObserver!=='undefined'){
