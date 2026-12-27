@@ -131,6 +131,29 @@ dialog.studyDetail>strong{display:block;color:#fdd28b;margin-top:15px}dialog.stu
 .taskCard{padding:16px 0;border-top:1px solid var(--edge);overflow-wrap:anywhere}
 .taskCard p{white-space:pre-wrap;font-size:16px;margin:10px 0;line-height:1.5}
 .taskCard summary{cursor:pointer;font-weight:600}.taskCard small{display:block;margin-top:6px}
+.top nav{flex-shrink:0}
+@media(max-width:1200px){.top .vent{display:none}.top{height:auto;flex-wrap:wrap;padding-block:12px}.top nav{order:3;width:100%;justify-content:space-between;flex-wrap:wrap;height:auto}}
+@media(max-width:600px){.top nav{gap:2px}.top nav button{padding:0 4px;font-size:15px}}
+dialog.earRoom{width:min(680px,96vw);max-height:90dvh;overflow-y:auto;background:linear-gradient(#2c2823,#1b1815);border:1px solid #866c48}
+.earTabs,.earAnswers,.earTrack{display:grid;gap:7px;grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:16px}
+.earTabs button,.earAnswers button{justify-content:center;padding-inline:5px}
+.earAnswers{grid-template-columns:repeat(2,minmax(0,1fr))}
+.earAnswers button{min-height:52px;font:700 18px Georgia}
+.earAnswers button:disabled{opacity:.64}
+.earAnswers button.correct,.earAnswers button.incorrect{opacity:1}
+.earAnswers .correct,.earTrack .right{background:#254636;border-color:#8fc999;color:#ddffdf}
+.earAnswers .incorrect,.earTrack .miss{background:#622820;border-color:#ee967a;color:#ffe0c9}
+.earAnswers.rhythm{grid-template-columns:1fr}
+.earAnswers.rhythm button{font:700 clamp(13px,3.65vw,19px) monospace;letter-spacing:.1em;min-height:39px;white-space:pre}
+.earScore{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums;margin-bottom:10px}
+.earTrack{grid-template-columns:repeat(10,1fr);gap:4px}
+.earTrack i{height:6px;background:#4a4034;border-radius:2px;border:1px solid #665641}
+.earRoom label{display:flex;gap:8px;align-items:center;font-size:14px}
+.earNote{font:bold 20px/1.35 Georgia;color:#ffda91;margin:16px 0 12px}
+.earRoom small{display:block;margin:0 0 14px}
+.earFormula{margin:12px 0;font-size:17px;font-weight:bold}
+.earRoom .taskCard button{white-space:normal}
+@media(max-width:515px){dialog.earRoom{padding:13px}.earTabs{grid-template-columns:1fr 1fr}.earRoom .row{flex-wrap:wrap}.earRoom button{font-size:14px}}
 #studentBar[hidden]{display:none}
 #studentBar{padding:10px 3%;background:#201c17;border-bottom:1px solid #6d5838}
 #timeRead{font:700 20px monospace;color:#ffc86c}
@@ -140,7 +163,7 @@ dialog.studyDetail>strong{display:block;color:#fdd28b;margin-top:15px}dialog.stu
 .studentMode .top>button,.studentMode .heading>button,.studentMode .heading>.row{display:none}
 #modal h2{overflow-wrap:anywhere}
 </style>
-<header><div class="top"><div class="brand">Fretboard Studio</div><nav><button class="active" onclick="window.scrollTo(0,0)">Aula</button><button onclick="library()">Biblioteca</button><button onclick="students()">Alunos</button></nav><div class="vent" aria-hidden="true"></div><button class="end" onclick="fresh()" data-i="plus">Nova aula</button></div></header>
+<header><div class="top"><div class="brand">Fretboard Studio</div><nav><button class="active" onclick="window.scrollTo(0,0)">Aula</button><button onclick="library()">Biblioteca</button><button onclick="earStart()">Ouvido</button><button onclick="students()">Alunos</button></nav><div class="vent" aria-hidden="true"></div><button class="end" onclick="fresh()" data-i="plus">Nova aula</button></div></header>
 <main>
 <div id="studentBar" class="row wrap" hidden><strong id="timeTask"></strong><output id="timeRead">00:00:00</output><button id="clockToggle">Iniciar tempo</button><button class="primary" id="clockSave">Registrar prática</button></div>
 <div class="row heading"><h1 id="title"></h1><button class="flat" title="Renomear aula" onclick="renameLesson()" data-i="pen"></button><div class="row end mobile"><button onclick="share()" data-i="share">Compartilhar</button><button class="primary" onclick="saveLesson()" data-i="save">Salvar aula</button></div></div>
@@ -2753,6 +2776,182 @@ function myPlan(){
   }
  }
 }
+const earGroups=['Intervalos','Acordes','Escalas','Ritmo']
+const earIntervals=['','2ª menor','2ª maior','3ª menor','3ª maior','4ª justa','Trítono','5ª justa','6ª menor','6ª maior','7ª menor','7ª maior','8ª justa']
+const earPools=[
+ [[3,4,5,7], [1,2,3,4,5,7,8,9,12], [1,2,3,4,5,6,7,8,9,10,11,12]],
+ [['Maior','Menor'],['Maior','Menor','Diminuto','Aumentado','sus2','sus4'],['maj7','7','m7','m7(b5)','dim7','mMaj7']],
+ [['Maior','Menor natural'],['Maior','Menor natural','Dórica','Mixolídia'],['Menor natural','Menor harmônica','Menor melódica','Dórica','Frígia','Lídia','Mixolídia','Lócria']],
+ [['10101010','01010101','11111111','10101111'],['10011010','10100110','01101001','10110100','11001010','01011010'],['1001001010010010','1001001010100010','1010001010010010','1000100110001010','1000101010001001','1010100110001000']]
+]
+let ear={group:0,level:0,form:0,results:[]},earSound=null
+function earShuffle(items){
+ const a=items.slice()
+ for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}
+ return a
+}
+function earQuestion(group,level,form){
+ const choices=earShuffle(earPools[group][level]).slice(0,4)
+ const answer=choices[Math.floor(Math.random()*choices.length)]
+ return {group,level,form,choices,answer,root:52+Math.floor(Math.random()*12),heard:false}
+}
+function earName(g,x){
+ if(g===0)return earIntervals[x]
+ if(g===1)return ({'7':'7 (dominante)',m7:'m7',maj7:'maj7','m7(b5)':'m7(♭5)',dim7:'dim7',mMaj7:'m(maj7)'})[x]||x
+ if(g===3)return x.match(new RegExp('.{'+x.length/4+'}','g')).join(' ').replaceAll('1','●').replaceAll('0','·')
+ return x
+}
+function earDegrees(g,x){
+ if(g===0)return [0,x]
+ if(g===3)return []
+ return (g===1?chords:scales)[x].split(' ').map(step).concat(g===2?[12]:[])
+}
+function earExplain(q,x){
+ if(q.group===0)return x+(x===1?' semitom':' semitons')
+ if(q.group===3)return 'Ataques na contagem · '+[...x].flatMap((v,i)=>v==='1'?[String(1+Math.floor(i*4/x.length))+(x.length===8?['',' &'][i%2]:['',' e',' &',' a'][i%4])]:[]).join(' / ')
+ return (q.group===1?chords:scales)[x].replaceAll('b','♭').replaceAll('#','♯').split(' ').join('  –  ')+(q.group===2?'  –  8':'')
+}
+function earMix(q,x){
+ const hit=(m,d)=>({notes:m.map(n=>[5,n-40]),d})
+ if(q.group===3){
+  const step=16/x.length
+  const events=[hit([],16),...[...x].map(v=>hit(v==='1'?[50]:[],step))]
+  return mixScore(events,88,'4/4',true)
+ }
+ const tones=earDegrees(q.group,x).map(n=>q.root+(q.group===0&&q.form===1?-n:n))
+ const block=q.group===0?q.form===2:q.group===1&&q.form===0
+ const events=block?[hit(tones,8)]:tones.map(m=>hit([m],q.group===2?2:4))
+ return mixScore(events,q.group===2?98:88,'4/4',false)
+}
+function earStop(){
+ const a=earSound;earSound=null
+ if(!a)return
+ if(a.src){a.src.onended=null;try{a.src.stop()}catch{}a.src.disconnect()}
+ if(a.audio){a.audio.onended=a.audio.onerror=null;a.audio.pause();a.audio.removeAttribute('src');a.audio.load()}
+ if(a.url)URL.revokeObjectURL(a.url)
+ a.button.classList.remove('on');a.button.textContent=a.label
+}
+async function earPlay(q,x,button){
+ earStop()
+ const a=earSound={button,label:button.textContent}
+ const done=()=>{if(earSound===a)earStop()}
+ const error=()=>{if(earSound===a){done();ear.status.textContent='Áudio indisponível. Confira Configurar som e tente novamente.'}}
+ button.classList.add('on');button.textContent='Tocando…'
+ try{
+  const {pcm,rate}=earMix(q,x)
+  let started=false
+  if(driver.value==='web'){
+   try{
+    if(!ctx||ctx.state==='closed'){ctx=new (window.AudioContext||window.webkitAudioContext)();analyser=null}
+    if(ctx.state!=='running')await ctx.resume()
+    if(earSound!==a)return
+    if(ctx.state!=='running')throw Error()
+    const src=a.src=ctx.createBufferSource()
+    src.buffer=ctx.createBuffer(1,pcm.length,rate);src.buffer.getChannelData(0).set(pcm)
+    src.connect(ctx.destination);src.onended=done;src.start();started=true
+   }catch{if(earSound!==a)return}
+  }
+  if(!started){
+   a.url=URL.createObjectURL(new Blob([encodePCM(pcm)],{type:'audio/wav'}))
+   const sound=a.audio=new Audio(a.url)
+   sound.onended=done;sound.onerror=error;await sound.play()
+  }
+  if(earSound!==a)return
+  if(q.picked===undefined){
+   q.heard=true;a.label='Ouvir de novo'
+   ear.buttons.forEach(el=>el.disabled=false)
+   ear.status.textContent='Escolha uma resposta.'
+  }
+ }catch{error()}
+}
+function earStart(){
+ stopPlay();if(timer)metro()
+ if(window.studentPlan)pauseClock()
+ box('Treino auditivo');modal.className='shelf earRoom'
+ modal.onclose=()=>{earStop();modal.onclose=null}
+ const host=document.createElement('div');modal.append(host);ear.host=host
+ earRender()
+}
+function earReset(){
+ earStop();ear.results=[];ear.summary=false
+ ear.q=earQuestion(ear.group,ear.level,ear.form)
+ earRender()
+}
+function earRender(){
+ const {host,group:g,level,results}=ear
+ const q=ear.q??=earQuestion(g,level,ear.form)
+ host.replaceChildren()
+ const tabs=sectionBar(host);tabs.className='earTabs'
+ earGroups.forEach((label,i)=>tabs.append(btn(label,()=>{if(g!==i){ear.group=i;ear.form=0;earReset()}},i===g)))
+ const settings=sectionBar(host)
+ function menu(name,options,value,change){
+  const label=shelfText(settings,'label',name)
+  const select=document.createElement('select')
+  select.replaceChildren(...options.map((t,i)=>new Option(t,i)))
+  select.value=value;select.onchange=()=>{change(+select.value);earReset()}
+  label.append(select)
+ }
+ menu('Nível',levels,level,i=>ear.level=i)
+ if(g<2)menu('Execução',g===0?['Ascendente','Descendente','Simultâneo']:['Em bloco','Arpejado'],ear.form,i=>ear.form=i)
+ const score=results.filter(r=>r.answer===r.picked).length
+ const picked=q.picked!==undefined
+ const headline=shelfText(host,'div','', 'earScore')
+ shelfText(headline,'strong',ear.summary?'Resultado':('Questão '+(results.length+(picked?0:1))+' de 10'))
+ shelfText(headline,'span',score+' de '+results.length+' acertos')
+ const track=shelfText(host,'div','','earTrack')
+ for(let i=0;i<10;i++)shelfText(track,'i','',results[i]?(results[i].picked===results[i].answer?'right':'miss'):'')
+ ear.status=shelfText(host,'p','','earNote');ear.status.setAttribute('aria-live','polite')
+ const replay=(label,target,x)=>{
+  const b=btn(label,()=>earPlay(target,x,b));b.textContent=label;return b
+ }
+ if(ear.summary){
+  const missed=results.filter(r=>r.answer!==r.picked)
+  ear.status.textContent=missed.length?'Revisão dos erros · compare cada par de sons.':'Você acertou as dez questões.'
+  sectionBar(host,btn('Nova rodada',earReset,true))
+  for(const r of missed){
+   const card=shelfText(host,'div','','taskCard')
+   shelfText(card,'strong','Questão '+(results.indexOf(r)+1))
+   sectionBar(card,replay('Correta · '+earName(g,r.answer),r,r.answer),replay('Sua escolha · '+earName(g,r.picked),r,r.picked))
+  }
+  return
+ }
+ const prompt=['Qual é a distância entre as duas notas?','Qual é o tipo de acorde?','Qual é a escala que sobe até a oitava?','Após quatro cliques, identifique os ataques da nota grave.'][g]
+ ear.status.textContent=prompt
+ if(g===3)shelfText(host,'small','● ataque   · pausa   /   Cada grupo vale um tempo com '+(level===2?'quatro semicolcheias.':'duas colcheias.'))
+ const actions=sectionBar(host)
+ const play=replay(q.heard?'Ouvir de novo':'Ouvir questão',q,q.answer);play.className='primary';actions.append(play)
+ if(picked&&q.picked!==q.answer)actions.append(replay('Ouvir minha escolha',q,q.picked))
+ const grid=shelfText(host,'div','',g===3?'earAnswers rhythm':'earAnswers')
+ ear.buttons=q.choices.map(x=>{
+  const b=btn('',()=>{
+   if(!q.heard||q.picked!==undefined)return
+   earStop();q.picked=x;results.push(q);earRender()
+  })
+  b.textContent=earName(g,x)
+  if(g===3)b.setAttribute('aria-label',x.match(new RegExp('.{'+x.length/4+'}','g')).map(t=>[...t].map(y=>y==='1'?'som':'pausa').join(' ')).join(', '))
+  b.disabled=!q.heard||picked
+  if(picked)b.className=x===q.answer?'correct':x===q.picked?'incorrect':''
+  grid.append(b);return b
+ })
+ if(picked){
+  ear.status.textContent=q.picked===q.answer?'Acertou!':'Resposta correta · '+earName(g,q.answer)
+  shelfText(host,'p',earExplain(q,q.answer),'earFormula')
+  if(q.picked!==q.answer)shelfText(host,'small','Sua escolha · '+earName(g,q.picked)+' · '+earExplain(q,q.picked))
+ }
+ const footer=sectionBar(host,btn('Recomeçar',earReset))
+ if(picked){
+  const next=btn(results.length===10?'Ver resultado':'Próxima questão',()=>{
+   earStop()
+   if(results.length===10)ear.summary=true
+   else ear.q=earQuestion(g,level,ear.form)
+   earRender()
+   if(!ear.summary)ear.play.click()
+  })
+  next.className='primary end';footer.append(next)
+ }
+ ear.play=play
+}
+
 function share(){stopPlay();box('Compartilhar aula');modal.insertAdjacentHTML('beforeend','<p>Envie o arquivo HTML ao aluno. Ele pode abrir a aula interativa no navegador, inclusive offline. O cadastro e a biblioteca ficam de fora.</p><br>');action('Baixar aula interativa',()=>{
 let clone=document.documentElement.cloneNode(true);clone.querySelector('#paper').replaceChildren();clone.querySelector('body').classList.remove('studying','noNeck');clone.querySelector('#focusScore').textContent='Modo estudo';clone.querySelector('dialog').removeAttribute('open');clone.querySelector('dialog').replaceChildren();clone.querySelector('#flash').hidden=true;clone.querySelector('#payload')?.remove();clone.querySelector('#start').textContent='▶ Iniciar';clone.querySelector('#start').classList.remove('running');clone.querySelector('#needle').removeAttribute('style');clone.querySelectorAll('[data-i]').forEach(e=>e.removeAttribute('data-i'));clone.querySelector('#rec').textContent='Capturar notas do braço'
 let tag=document.createElement('script');tag.id='payload';tag.textContent='window.lessonData='+JSON.stringify({...s,id:undefined,student:''}).replaceAll('<','\\u003c');clone.querySelector('script').before(tag)
@@ -2761,7 +2960,7 @@ sync()
 if(window.studentPlan){
  document.body.classList.add('studentMode')
  const nav=document.querySelector('nav')
- nav.replaceChildren(btn('Meu plano',myPlan,true))
+ nav.replaceChildren(btn('Meu plano',myPlan,true),btn('Ouvido',earStart))
  const first=allWork(window.studentPlan).find(t=>t.lesson)||allWork(window.studentPlan)[0]
  if(first)beginWork(first)
  myPlan()
