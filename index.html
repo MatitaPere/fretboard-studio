@@ -136,6 +136,21 @@ dialog.studyDetail>strong{display:block;color:#fdd28b;margin-top:15px}dialog.stu
 @media(max-width:600px){.top nav{gap:2px}.top nav button{padding:0 4px;font-size:15px}}
 @media(max-width:1400px){.top .vent{display:none}.top{flex-wrap:wrap;height:auto;padding-block:12px}}
 @media(max-width:480px){.top nav{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.top nav button{justify-content:center}}
+.exportSheet label{display:grid;gap:5px;margin:8px 0;color:#ffdfab}
+.exportSheet label input,.exportSheet label textarea{width:100%;margin:0}
+.exportSheet textarea{height:78px;min-height:56px;resize:vertical}
+.exportSheet .shelves{margin:14px 0 8px;flex-wrap:wrap}
+.sheetPreview{margin-top:12px;display:grid;gap:12px}
+.sheetPreview>svg{display:block;width:100%;height:auto;box-shadow:0 4px 15px #0006}
+#sheetPrint{display:none}
+@media print{
+ @page{size:A4 portrait;margin:0}
+ html:has(#sheetPrint),body:has(#sheetPrint){display:block!important;width:auto!important;height:auto!important;max-width:none!important;overflow:visible!important;background:white!important;margin:0!important;padding:0!important}
+ body:has(#sheetPrint)>:not(#sheetPrint),body:has(#sheetPrint)::before,body:has(#sheetPrint)::after{display:none!important}
+ #sheetPrint{display:block!important}
+ #sheetPrint>svg{width:209.8mm;height:296.7mm;display:block;break-inside:avoid;break-after:page}
+ #sheetPrint>svg:last-child{break-after:auto}
+}
 dialog.tunerBox{width:min(572px,96vw);max-height:94dvh;padding:clamp(14px,3vw,24px);background:linear-gradient(150deg,#332d25,#161412 72%);border:1px solid #967647;overflow:auto}
 .tunerBox h2{font-size:clamp(19px,4vw,27px);margin:0}
 .tunerBox .dial{border:6px solid #100e0a;border-radius:13px;box-shadow:0 0 0 1px #896941,inset 0 0 26px #7d310d,0 5px 14px #0007;background:radial-gradient(ellipse at 50% 70%,#fff3cc,#ffdf8f 68%,#d5813b);color:#332111;overflow:hidden}
@@ -234,7 +249,7 @@ dialog.earRoom{width:min(680px,96vw);max-height:90dvh;overflow-y:auto;background
 <button onclick="enterScore([])">Pausa</button><button onclick="takeChord()">Inserir acorde</button>
 <button id="undoScore" onclick="undoScore()">Desfazer</button>
 <button id="clearScoreBtn" onclick="clearScore()">Limpar pauta</button>
-<button id="focusScore">Modo estudo</button><button id="studyNeck">Ocultar braço</button>
+<button id="exportSheetBtn" onclick="exportSheet()">Exportar pauta</button><button id="focusScore">Modo estudo</button><button id="studyNeck">Ocultar braço</button>
 <select id="scoreSize" aria-label="Tamanho da partitura"><option value="0.85">85%</option><option selected value="1">100%</option><option value="1.15">115%</option><option value="1.3">130%</option></select>
 <label><input id="scoreTempo" type="number" min="30" max="250" aria-label="Andamento da pauta">BPM</label><small id="scoreBeat"></small>
 <label>Count-in<select id="countBars"><option value="0">Desligado</option><option value="1" selected>1 compasso</option><option value="2">2 compassos</option></select></label>
@@ -792,8 +807,8 @@ function fillRests(events,meter){
  }
  return extra
 }
-function scoreLayout(measures,area,key){
- const pad=12,desired=(area<650?1:1.13)*(s.scoreSize||1)
+function scoreLayout(measures,area,key,scale=s.scoreSize||1){
+ const pad=12,desired=(area<650?1:1.13)*scale
  const header=96+key.alterations.filter(Boolean).length*10
  const widths=measures.map(items=>Math.max(142,24+items.reduce((sum,p)=>sum+26+(s.score[p.i]?.tech?20:0)+Math.min(28,p.n*3)+Math.max(0,p.notes.length-1)*10,0)))
  const rows=[]
@@ -830,15 +845,15 @@ function scoreLayout(measures,area,key){
 }
 
 let layoutParts=[]
-function engraveScore(){
- const VF=window.Vex.Flow,container=$('paper'),key=notationKey()
+function engraveScore(container=$('paper'),printWidth=0){
+ const VF=window.Vex.Flow,key=notationKey()
  const bar=meterSize(),parts=chunks(s.score.concat(fillRests(s.score,s.meter)),bar),measures=[[]]
  for(const item of parts){
   if(item.t&&item.t%bar===0)measures.push([])
   measures.at(-1).push(item)
  }
- const area=Math.max(280,container.clientWidth||980)
- const {zoom,cells,height,total}=scoreLayout(measures,area,key)
+ const area=printWidth||Math.max(280,container.clientWidth||980)
+ const {zoom,cells,height,total}=scoreLayout(measures,area,key,printWidth?1:undefined)
  const old=container.scrollLeft,oldTop=container.scrollTop
  layoutParts=[]
  container.replaceChildren()
@@ -859,7 +874,9 @@ function engraveScore(){
  function textNode(x,y,value,size=13,parent=svg){
   return node('text',{x,y,'text-anchor':'middle','font-family':'Arial, sans-serif','font-size':size,'font-weight':'bold',stroke:'none',fill:'#291d14'},parent,value)
  }
+ const starts=[]
  measures.forEach((items,k)=>{
+  if(printWidth&&cells[k].first)starts.push(svg.children.length)
   const {x:left,width,staffY,tabY,first,top,bottom,end:lastInRow}=cells[k]
   const staff=new VF.Stave(left,staffY,width),tab=new VF.TabStave(left,tabY,width,{spacing_between_lines_px:14})
   const end=k===measures.length-1?VF.Barline.type.END:VF.Barline.type.SINGLE
@@ -975,9 +992,11 @@ function engraveScore(){
    }
   }
  }
+ starts.push(svg.children.length)
  techniqueInk()
 
  container.scrollLeft=old;container.scrollTop=oldTop
+ return {svg,cells,total,zoom,starts}
 }
 
 function renderScore(){
@@ -1159,7 +1178,7 @@ function scoreTools(){
  const n=selected<0?s.unit:s.score[selected].d
  $('lengthNote').value=[3,6,12].includes(n)?n*2/3:n
  $('dotNote').classList.toggle('on',[3,6,12].includes(n))
- $('runScore').disabled=!s.score.length
+ $('exportSheetBtn').disabled=$('runScore').disabled=!s.score.length
  $('undoScore').disabled=!edHistory.length
  $('clearScoreBtn').disabled=!s.score.length
  $('removeEvent').textContent=selected>=0&&s.score[selected].notes.length>1?(selectedString===null?'Excluir acorde':'Excluir nota'):'Excluir'
@@ -3136,6 +3155,247 @@ function openTuner(){
    if(session===r)stop(e.name==='NotAllowedError'?'Permita o microfone nas configurações deste site.':e.name==='NotFoundError'?'Nenhum microfone encontrado.':'Falha ao abrir a entrada. Confira o dispositivo e tente de novo.')
   }
  }
+}
+
+function sheetEscape(value){
+ return String(value).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+}
+function sheetDownload(blob,title,ext){
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(blob)
+ a.download=(title.replace(/[^\p{L}\p{N}._ -]/gu,'_').slice(0,95)||'Guitarra')+'.'+ext
+ document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+}
+function scoreXML(info){
+ const bar=meterSize(),key=notationKey(),picks=pickDirections(s.score,s.picking)
+ const [num,den]=s.meter.split('/'),fifths=key.alterations.reduce((a,b)=>a+b,0)
+ const events=s.score.concat(fillRests(s.score,s.meter)),parts=chunks(events,bar)
+ const out=['<?xml version="1.0" encoding="UTF-8"?>','<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">',
+ '<score-partwise version="4.0"><work><work-title>'+sheetEscape(info.title)+'</work-title></work>',
+ '<identification><encoding><software>Fretboard Studio</software></encoding></identification>',
+ '<part-list><score-part id="P1"><part-name>Guitarra</part-name><score-instrument id="P1-I1"><instrument-name>Guitarra</instrument-name></score-instrument><midi-instrument id="P1-I1"><midi-channel>1</midi-channel><midi-program>28</midi-program></midi-instrument></score-part></part-list><part id="P1">']
+ const mark=(tag,type,j,text='')=>'<'+tag+' type="'+type+'" number="'+(j+1)+'">'+text+'</'+tag+'>'
+ const words=text=>out.push('<direction placement="above"><direction-type><words>'+sheetEscape(text)+'</words></direction-type></direction>')
+ for(const p of parts){
+  if(p.t%bar===0){
+   if(p.t)out.push('</measure>')
+   out.push('<measure number="'+(1+p.t/bar)+'">')
+   if(!p.t){
+    out.push('<attributes><divisions>4</divisions><key><fifths>'+fifths+'</fifths><mode>'+(key.key.endsWith('m')?'minor':'major')+'</mode></key><time><beats>'+num+'</beats><beat-type>'+den+'</beat-type></time><clef><sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change></clef></attributes>')
+    if(info.student)words('Aluno · '+info.student)
+    if(info.notes)words(info.notes)
+    out.push('<direction placement="above"><direction-type><metronome><beat-unit>'+(den==='8'?'eighth':'quarter')+'</beat-unit><per-minute>'+s.bpm+'</per-minute></metronome></direction-type><sound tempo="'+(s.bpm*4/+den)+'"/></direction>')
+   }
+  }
+  const dot=[3,6,12].includes(p.n),len=dot?p.n*2/3:p.n
+  const type=({1:'16th',2:'eighth',4:'quarter',8:'half',16:'whole'})[len]
+  const event=events[p.i],notes=[...p.notes].sort(([j,f],[k,h])=>notePitch(event,j,f)-notePitch(event,k,h))
+  if(!p.carry&&Object.values(event.tech||{}).some(a=>a.kind==='mute'))words('P.M.')
+  if(!notes.length)notes.push([])
+  notes.forEach(([j,f],idx)=>{
+   const rest=j===undefined
+   const from=p.carry?null:techAt(events[p.i-1],j),to=techAt(event,j)
+   const stops=!rest&&(p.carry||from?.kind==='tie'),starts=!rest&&(p.tie||to?.kind==='tie')
+   out.push('<note>'+(idx?'<chord/>':''))
+   if(rest)out.push('<rest/>')
+   else{
+    const [name,oct]=writtenPitch(notePitch(event,j,f),key).split('/')
+    const alt=name[1]==='b'?-1:name[1]==='#'?1:0
+    out.push('<pitch><step>'+name[0].toUpperCase()+'</step>'+(alt?'<alter>'+alt+'</alter>':'')+'<octave>'+(+oct-1)+'</octave></pitch>')
+   }
+   out.push('<duration>'+p.n+'</duration>')
+   if(stops)out.push('<tie type="stop"/>')
+   if(starts)out.push('<tie type="start"/>')
+   out.push('<voice>1</voice><type>'+type+'</type>'+(dot?'<dot/>':''))
+   if(!rest){
+    let symbols='',tech='<string>'+(j+1)+'</string><fret>'+f+'</fret>'
+    if(stops)symbols+='<tied type="stop"/>'
+    if(starts)symbols+='<tied type="start"/>'
+    for(const [a,side] of [[from,'stop'],[p.tie?null:to,'start']]){
+     if(a?.kind==='slide')symbols+=mark('slide',side,j)
+     if(['hammer','pull'].includes(a?.kind)){
+      symbols+=mark('slur',side,j)
+      tech+=mark(a.kind==='hammer'?'hammer-on':'pull-off',side,j,side==='start'?a.kind==='hammer'?'H':'P':'')
+     }
+    }
+    if(!p.carry){
+     if(idx===0&&picks[p.i]&&(!s.firstPicks||p.t<bar))tech+='<'+picks[p.i]+'-bow/>'
+     if(to?.kind==='harm')tech+='<harmonic><natural/></harmonic>'
+     if(to?.kind==='vib')tech+='<other-technical>vib.</other-technical>'
+     if(pitchTech.includes(to?.kind)){
+      if(to.kind!=='release')tech+='<bend><bend-alter>'+to.amount+'</bend-alter></bend>'
+      if(to.kind!=='bend')tech+='<bend><bend-alter>'+to.amount+'</bend-alter><release/></bend>'
+     }
+    }
+    out.push('<notations>'+symbols+'<technical>'+tech+'</technical></notations>')
+   }
+   out.push('</note>')
+  })
+ }
+ out.push('<barline location="right"><bar-style>light-heavy</bar-style></barline></measure></part></score-partwise>')
+ return out.join('\n')
+}
+function sheetSystems(){
+ const temp=document.createElement('div'),saved={edPositions,layoutParts,selected}
+ temp.style.cssText='position:fixed;left:-20000px;top:0;width:1140px;visibility:hidden'
+ document.body.append(temp)
+ try{
+  selected=-1
+  const {svg,cells,total,zoom,starts}=engraveScore(temp,1140)
+  svg.querySelectorAll('.cursor').forEach(e=>e.setAttribute('fill','none'))
+  svg.querySelectorAll('rect[fill="#fff1cf"]').forEach(e=>e.setAttribute('fill','white'))
+  svg.style.background='white'
+  const width=total/zoom
+  const serializer=new XMLSerializer()
+  const ink=Array.from(svg.children,n=>serializer.serializeToString(n))
+  const annotations=ink.slice(starts.at(-1)).join('')
+  return cells.filter(c=>c.first).map((c,i)=>({height:c.bottom-c.top,width,top:c.top,ink:ink.slice(starts[i],starts[i+1]).join('')+annotations}))
+ }finally{
+  temp.remove();edPositions=saved.edPositions;layoutParts=saved.layoutParts;selected=saved.selected
+ }
+}
+function sheetPages(info,systems,measure){
+ const pages=[]
+ let page,y
+ function text(x,y,value,size,bold=false,end=false){
+  page.push('<text x="'+x+'" y="'+y+'" fill="#241e18" font-family="Arial, sans-serif" font-size="'+size+'" font-weight="'+(bold?'bold':'normal')+'" text-anchor="'+(end?'end':'start')+'">'+sheetEscape(value)+'</text>')
+ }
+ function start(){
+  page=[];pages.push(page)
+  text(60,53,'FRETBOARD STUDIO',15,true)
+  text(940,53,s.meter+'   ·   '+(s.meter.endsWith('/8')?'Colcheia':'Semínima')+' = '+s.bpm,16,true,true)
+  page.push('<path d="M60 70H940 M60 1348H940" stroke="#ae916d" stroke-width="1.5"/>')
+  y=83
+  if(pages.length>1){
+   const caption=Array.from(info.title).slice(0,45).join('')
+   text(60,109,caption,18,true);y=128
+  }
+ }
+ function paragraph(value,size,bold=false){
+  const lineHeight=Math.ceil(size*1.35)
+  const line=str=>{
+   if(y+lineHeight>1334)start()
+   text(60,y+size,str,size,bold);y+=lineHeight
+  }
+  for(const row of value.split(/\r?\n/)){
+   let str=''
+   for(const word of row.trim().split(/\s+/)){
+    if(str&&measure(str+' '+word,size,bold)>878){line(str);str=''}
+    if(measure(word,size,bold)>878){
+     for(const char of word){
+      if(measure(str+char,size,bold)>878){line(str);str=''}
+      str+=char
+     }
+    }else str+=(str?' ':'')+word
+   }
+   line(str)
+  }
+ }
+ start();paragraph(info.title,32,true)
+ if(info.student)paragraph('Aluno · '+info.student,19,true)
+ if(info.notes){y+=10;paragraph(info.notes,17)}
+ y+=20
+ for(const item of systems){
+  const h=880*item.height/item.width
+  if(y+h>1334)start()
+  page.push({item,y,h});y+=h+10
+ }
+ return pages.map((parts,i)=>{
+  page=parts;text(60,1375,'GUITARRA    /    PARTITURA + TAB',13,true)
+  text(940,1375,(i+1)+' / '+pages.length,15,true,true)
+  return '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1414" viewBox="0 0 1000 1414"><rect width="1000" height="1414" fill="white"/>'+parts.map(p=>{
+   if(typeof p==='string')return p
+   return '<svg x="60" y="'+p.y+'" width="880" height="'+p.h+'" overflow="hidden" viewBox="0 '+p.item.top+' '+p.item.width+' '+p.item.height+'">'+p.item.ink+'</svg>'
+  }).join('')+'</svg>'
+ })
+}
+// Each A4 page uses a single JPEG image. Offsets are measured in bytes.
+function sheetPDF(images){
+ const encoder=new TextEncoder(),chunks=[],offsets=[0]
+ let length=0
+ function put(value){const b=typeof value==='string'?encoder.encode(value):value;chunks.push(b);length+=b.length}
+ function object(n,body,data){
+  offsets[n]=length;put(n+' 0 obj\n'+body)
+  if(data){put('\nstream\n');put(data);put('\nendstream')}
+  put('\nendobj\n')
+ }
+ put('%PDF-1.4\n%âãÏÓ\n')
+ object(1,'<< /Type /Catalog /Pages 2 0 R >>')
+ object(2,'<< /Type /Pages /Count '+images.length+' /Kids ['+images.map((_,i)=>(3+3*i)+' 0 R').join(' ')+'] >>')
+ images.forEach((data,i)=>{
+  const id=3+3*i
+  object(id,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Score '+(id+1)+' 0 R >> >> /Contents '+(id+2)+' 0 R >>')
+  object(id+1,'<< /Type /XObject /Subtype /Image /Width 2000 /Height 2828 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+data.length+' >>',data)
+  const draw=encoder.encode('q 595.28 0 0 841.89 0 0 cm /Score Do Q')
+  object(id+2,'<< /Length '+draw.length+' >>',draw)
+ })
+ const at=length;put('xref\n0 '+offsets.length+'\n0000000000 65535 f \n')
+ for(const n of offsets.slice(1))put(String(n).padStart(10,'0')+' 00000 n \n')
+ put('trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+at+'\n%%EOF\n')
+ return new Blob(chunks,{type:'application/pdf'})
+}
+async function rasterSheet(pages){
+ const canvas=document.createElement('canvas');canvas.width=2000;canvas.height=2828
+ const context=canvas.getContext('2d'),images=[]
+ try{
+  for(const page of pages){
+   const image=new Image()
+   await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(page)})
+   context.drawImage(image,0,0,canvas.width,canvas.height)
+   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.965))
+   if(blob?.type!=='image/jpeg')throw Error('PDF')
+   images.push(new Uint8Array(await blob.arrayBuffer()))
+  }
+  return sheetPDF(images)
+ }finally{canvas.width=canvas.height=1}
+}
+function exportSheet(){
+ if(!s.score.length)return
+ stopPlay();box('Exportar pauta');modal.className='shelf exportSheet'
+ const wrap=document.createElement('div');modal.append(wrap)
+ function input(name,v,multi=false){
+  const label=shelfText(wrap,'label',name),e=document.createElement(multi?'textarea':'input')
+  e.value=v||'';label.append(e);return e
+ }
+ const heading=input('Título',title()),student=input('Aluno (opcional)',s.student),notes=input('Orientações (opcional)',s.notes,true)
+ const info=()=>({title:heading.value.trim()||title(),student:student.value.trim(),notes:notes.value.trim()})
+ const status=shelfText(wrap,'small','')
+ const content=shelfText(wrap,'div','','sheetPreview')
+ const context=document.createElement('canvas').getContext('2d')
+ let systems,pages,job
+ function drawPages(){
+  clearTimeout(job);pages=null
+  try{
+   systems??=sheetSystems()
+   pages=sheetPages(info(),systems,(str,size,bold)=>{context.font=(bold?'bold ':'')+size+'px Arial';return context.measureText(str).width})
+   content.innerHTML=pages.join('')
+   status.textContent=pages.length+(pages.length===1?' página':' páginas')+' A4 · Partitura e TAB'
+  }catch{
+   status.textContent='Falha ao montar a pauta. A exportação MusicXML continua disponível.'
+   content.replaceChildren()
+  }
+ }
+ const xml=btn('MusicXML',()=>sheetDownload(new Blob([scoreXML(info())],{type:'application/vnd.recordare.musicxml+xml'}),info().title,'musicxml'))
+ const pdf=btn('Baixar PDF',async()=>{
+  if(!pages)drawPages()
+  if(!pages)return
+  pdf.disabled=true;pdf.textContent='Preparando…'
+  const name=info().title
+  try{sheetDownload(await rasterSheet(pages),name,'pdf')}
+  catch{status.textContent='Use Imprimir e escolha Salvar como PDF no navegador.'}
+  finally{pdf.disabled=false;pdf.textContent='Baixar PDF'}
+ },true)
+ const print=btn('Imprimir',()=>{
+  if(!pages)drawPages()
+  if(!pages)return
+  $('sheetPrint')?.remove();const printout=document.createElement('div');printout.id='sheetPrint';printout.innerHTML=pages.join('')
+  document.body.append(printout);modal.close()
+  window.addEventListener('afterprint',()=>printout.remove(),{once:true})
+  window.print()
+ })
+ const bar=sectionBar(wrap,pdf,xml,print);wrap.insertBefore(bar,status)
+ for(const e of [heading,student,notes])e.oninput=()=>{pages=null;clearTimeout(job);job=setTimeout(drawPages,180)}
+ drawPages()
 }
 
 function share(){stopPlay();box('Compartilhar aula');modal.insertAdjacentHTML('beforeend','<p>Envie o arquivo HTML ao aluno. Ele pode abrir a aula interativa no navegador, inclusive offline. O cadastro e a biblioteca ficam de fora.</p><br>');action('Baixar aula interativa',()=>{
